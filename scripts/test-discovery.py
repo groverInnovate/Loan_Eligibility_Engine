@@ -3,15 +3,20 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 root = Path(__file__).resolve().parent.parent
+lender = sys.argv[1] if len(sys.argv) > 1 else "icici"
+if lender not in ("icici", "bajaj"):
+    sys.exit("Usage: test-discovery.py [icici|bajaj]")
 settings = dict(line.split("=", 1) for line in (root / ".env").read_text().splitlines()
                 if "=" in line and not line.startswith("#"))
 payload = {
-    "workflow": json.loads((root / "n8n/workflows/icici-discovery.json").read_text()),
-    "extractor": (root / "n8n/icici-extract.js").read_text(),
-    "eligibility": (root / "n8n/testdata/icici-eligibility.html").read_text(),
-    "rates": (root / "n8n/testdata/icici-rates.html").read_text(),
+    "lender": lender,
+    "workflow": json.loads((root / f"n8n/workflows/{lender}-discovery.json").read_text()),
+    "extractor": (root / f"n8n/{lender}-extract.js").read_text(),
+    "eligibility": (root / f"n8n/testdata/{lender}-eligibility.html").read_text(),
+    "rates": (root / f"n8n/testdata/{lender}-rates.html").read_text(),
     "migration": (root / "internal/database/migrations/004_loan_products.sql").read_text(),
     "password": settings["APP_DB_PASSWORD"],
 }

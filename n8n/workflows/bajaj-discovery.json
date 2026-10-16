@@ -1,0 +1,301 @@
+{
+  "id": "clickpeBajajDiscovery",
+  "name": "Clickpe - Bajaj Product Discovery",
+  "active": false,
+  "nodes": [
+    {
+      "id": "run-discovery",
+      "name": "Run Discovery",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "daily-discovery",
+      "name": "Daily Discovery",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "15 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "fetch-eligibility",
+      "name": "Fetch Eligibility",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "url": "https://www.bajajfinserv.in/personal-loan?ewRedirected=1",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "ClickpeAssignmentResearch/0.1"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "extract-eligibility",
+      "name": "Extract Eligibility",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "sourceData": "json",
+        "dataPropertyName": "data",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "h1",
+              "returnValue": "text",
+              "returnArray": false
+            },
+            {
+              "key": "labels",
+              "cssSelector": ".dpaop-info-list table tr:has(> td:nth-child(2)) > td:nth-child(1)",
+              "returnValue": "text",
+              "returnArray": true
+            },
+            {
+              "key": "values",
+              "cssSelector": ".dpaop-info-list table tr:has(> td:nth-child(2)) > td:nth-child(2)",
+              "returnValue": "text",
+              "returnArray": true
+            },
+            {
+              "key": "notes",
+              "cssSelector": ".dpaop-info-list > ul > li",
+              "returnValue": "text",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {
+          "trimValues": true,
+          "cleanUpText": false
+        }
+      }
+    },
+    {
+      "id": "fetch-rates",
+      "name": "Fetch Rates",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "url": "https://www.bajajfinserv.in/personal-loan-processing-fees-and-interest-rates",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "ClickpeAssignmentResearch/0.1"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "extract-rates",
+      "name": "Extract Rates",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "sourceData": "json",
+        "dataPropertyName": "data",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "labels",
+              "cssSelector": ".info-list .bottom-desc table tr:has(> td:nth-child(2)) > td:nth-child(1)",
+              "returnValue": "text",
+              "returnArray": true
+            },
+            {
+              "key": "values",
+              "cssSelector": ".info-list .bottom-desc table tr:has(> td:nth-child(2)) > td:nth-child(2)",
+              "returnValue": "text",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {
+          "trimValues": true,
+          "cleanUpText": false
+        }
+      }
+    },
+    {
+      "id": "validate-product",
+      "name": "Validate Product",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const eligibility = $('Extract Eligibility').first().json;\nconst rates = $('Extract Rates').first().json;\nconst eligibilityURL = 'https://www.bajajfinserv.in/personal-loan?ewRedirected=1';\nconst ratesURL = 'https://www.bajajfinserv.in/personal-loan-processing-fees-and-interest-rates';\nconst clean = value => String(value ?? '').replace(/\\s+/g, ' ').trim();\nconst fail = label => { throw new Error(`Bajaj extraction failed: missing or ambiguous ${label}`); };\nconst match = (text, pattern, label) => text.match(pattern) || fail(label);\nif (clean(eligibility.title) !== 'Personal Loan') fail('product heading');\nfunction row(data, label) {\n  if (!Array.isArray(data.labels) || !Array.isArray(data.values) || data.labels.length !== data.values.length) fail('table structure');\n  const indexes = data.labels.map((value, index) => clean(value).toLowerCase() === label.toLowerCase() ? index : -1).filter(index => index >= 0);\n  if (indexes.length !== 1) fail(label);\n  return clean(data.values[indexes[0]]);\n}\nconst nationality = row(eligibility, 'Nationality');\nconst ageText = row(eligibility, 'Age');\nconst employer = row(eligibility, 'Employed with');\nconst creditText = row(eligibility, 'CIBIL Score');\nconst profile = row(eligibility, 'Customer profile');\nif (eligibility.labels.length !== 5) fail('eligibility criteria changed');\nconst age = match(ageText, /^(\\d+) years to (\\d+) years\\.?$/i, 'age range');\nconst credit = match(creditText, /^(\\d+) or higher\\.?$/i, 'CIBIL threshold');\nconst footnote = match((eligibility.notes ?? []).map(clean).join(' '), /You should be\\s+(\\d+)\\s+years or younger,?\\s+at the end of the loan tenure\\./i, 'age-at-maturity footnote');\nmatch(nationality, /^Indian\\.?$/i, 'nationality');\nmatch(profile, /^(?:Self-employed or Salaried|Salaried or self-employed)\\.?$/i, 'customer profile');\nmatch(employer, /^Public, private, or MNC\\.?$/i, 'employer categories');\nconst rateText = row(rates, 'Rate of interest per annum');\nconst rate = match(rateText, /^(\\d+(?:\\.\\d{1,2})?)%\\s+to\\s+(\\d+(?:\\.\\d{1,2})?)%\\s+per annum\\.?$/i, 'annual rate range');\nconst minAge = Number(age[1]), maturityAge = Number(footnote[1]), score = Number(credit[1]);\nconst minRate = Math.round(Number(rate[1]) * 100), maxRate = Math.round(Number(rate[2]) * 100);\nif (minAge < 1 || maturityAge > 120 || minAge > maturityAge || maturityAge !== Number(age[2]) || score < 300 || score > 900 || minRate <= 0 || maxRate > 10000 || minRate > maxRate) {\n  throw new Error('Bajaj extraction failed: invalid or conflicting numeric range');\n}\nconst table = {Nationality: nationality, Age: ageText, 'Employed with': employer, 'CIBIL Score': creditText, 'Customer profile': profile};\nconst source = excerpt => ({url: eligibilityURL, excerpt});\nconst ambiguity = 'Customer profile includes self-employed, while the employer-category row lists public/private/MNC employment. Applicability needs review; do not map Business automatically.';\nreturn [{json: {\n  product_id: 'bajaj-personal-loan',\n  lender: 'Bajaj Finance',\n  product_name: 'Bajaj Finance Personal Loan',\n  employment_scope: 'Salaried or Self-Employed; employer-category scope unresolved',\n  extractor_version: 'bajaj-v1',\n  interest_min_bps: minRate,\n  interest_max_bps: maxRate,\n  rules: [\n    {field: 'nationality', operator: 'equals', value: 'Indian', classification: 'mandatory', evidence: source('Nationality: ' + nationality)},\n    {field: 'age', operator: 'at_least', value: minAge, unit: 'years', classification: 'mandatory', evidence: source('Age: ' + ageText)},\n    {field: 'age_at_maturity', operator: 'at_most', value: maturityAge, unit: 'years', basis: 'end_of_loan_tenure', required_inputs: ['age', 'requested_tenure_months'], classification: 'mandatory', evidence: source(footnote[0])},\n    {field: 'credit_score', operator: 'at_least', value: score, classification: 'mandatory', evidence: source('CIBIL Score: ' + creditText)},\n    {field: 'employment_status', operator: 'in', values: ['Salaried', 'Self-Employed'], classification: 'conditional', condition: ambiguity, unresolved_mapping: ['Business'], evidence: source('Customer profile: ' + profile + '; Employed with: ' + employer)},\n    {field: 'employer_category', operator: 'in', values: ['Public', 'Private', 'MNC'], classification: 'conditional', condition: ambiguity, evidence: source('Employed with: ' + employer)},\n    {field: 'monthly_income_paise', operator: 'unspecified', value: null, classification: 'unknown', reason: 'No universal income minimum is stated in the inspected eligibility table.', evidence: source(JSON.stringify(table))}\n  ],\n  evidence: {\n    eligibility: {url: eligibilityURL, table, maturity_footnote: footnote[0], scope_ambiguity: ambiguity},\n    interest: {url: ratesURL, excerpt: 'Rate of interest per annum: ' + rateText, basis: 'advertised_annual_interest_not_APR'}\n  },\n  retrieved_at: new Date().toISOString()\n}}];\n"
+      }
+    },
+    {
+      "id": "save-product",
+      "name": "Save Product",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH input AS (SELECT $1::jsonb AS p), version AS (\n SELECT p,md5((p - 'retrieved_at')::text) AS hash FROM input\n), product AS (\n INSERT INTO loan_products (product_id,lender,product_name,employment_scope,current_version_hash)\n SELECT p->>'product_id',p->>'lender',p->>'product_name',p->>'employment_scope',hash FROM version\n ON CONFLICT (product_id) DO UPDATE SET lender=EXCLUDED.lender,product_name=EXCLUDED.product_name,\n employment_scope=EXCLUDED.employment_scope,current_version_hash=EXCLUDED.current_version_hash,last_checked_at=now()\n RETURNING product_id,current_version_hash\n), saved_version AS (\n INSERT INTO product_rule_versions (product_id,version_hash,extractor_version,interest_min_bps,interest_max_bps,rules,evidence,retrieved_at)\n SELECT product.product_id,version.hash,p->>'extractor_version',(p->>'interest_min_bps')::integer,\n (p->>'interest_max_bps')::integer,p->'rules',p->'evidence',(p->>'retrieved_at')::timestamptz\n FROM version CROSS JOIN product\n ON CONFLICT (product_id,version_hash) DO NOTHING RETURNING version_hash\n) SELECT product_id,current_version_hash,(SELECT count(*)::integer FROM saved_version) AS versions_added FROM product;",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "clickpeAppPostgres",
+          "name": "Clickpe application PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Discovery": {
+      "main": [
+        [
+          {
+            "node": "Fetch Eligibility",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Eligibility": {
+      "main": [
+        [
+          {
+            "node": "Extract Eligibility",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Eligibility": {
+      "main": [
+        [
+          {
+            "node": "Fetch Rates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Rates": {
+      "main": [
+        [
+          {
+            "node": "Extract Rates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Rates": {
+      "main": [
+        [
+          {
+            "node": "Validate Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Product": {
+      "main": [
+        [
+          {
+            "node": "Save Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Discovery": {
+      "main": [
+        [
+          {
+            "node": "Fetch Eligibility",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

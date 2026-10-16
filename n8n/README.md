@@ -35,3 +35,16 @@ python3 scripts/test-discovery.py
 Tests use archived excerpts and temporary database tables. They check the exact
 HTML converter, Code node, and SQL; they also ensure `icici-extract.js` matches
 the workflow export. `run-discovery.py` performs a real live n8n execution.
+
+## Bajaj discovery
+
+`Clickpe - Bajaj Product Discovery` runs daily at 09:15 Asia/Kolkata. It reads
+the labeled eligibility table and maturity footnote, excluding AI summaries.
+Maturity age requires a requested loan term; employer scope stays conditional,
+`Business` remains unmapped, and income stays unknown. It uses the same product
+version tables and last-good behavior as ICICI; no new migration is needed.
+
+```sh
+python3 scripts/run-discovery.py clickpeBajajDiscovery
+python3 scripts/test-discovery.py bajaj
+```
