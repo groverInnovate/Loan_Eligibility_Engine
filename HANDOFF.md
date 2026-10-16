@@ -19,7 +19,7 @@ First inspect the current repository state, summarize what is confirmed versus s
 
 ## Status at handoff
 
-- Latest (2026-10-17): matching acceptance implemented in the ingestion webhook. Migration 005 atomically saves receipt, one pending run per batch, and current product-version references. Duplicate/concurrent delivery keeps the snapshot; invalid batches decline; no products defers for retry. Tests cover rollback and version/evidence preservation; Go ingestion/relay regressions pass. Evaluation and processing recovery remain pending. Existing delivered events need explicit replay to create runs. All three lender discovery workflows remain published. See n8n/README.md; commit/push each microtask and stop for review.
+- Latest (2026-10-17): paged SQL pre-filter implemented in `n8n/sql/prefilter-page.sql` and authenticated `Clickpe - SQL Pre-filter Page`. Input: run_id, optional after_user_id/page_size (default 250, max 1000). Uses batch-scoped users and frozen rule versions; only supported mandatory failures prune. Unknowns/conflicts survive; empty-survivor pages still advance. Go tests cover boundaries, isolation, snapshots, pagination, and reference equivalence; vet passes. No migration/dependency or final match writes. Automatic batch processing, evaluator, processing claims/recovery, freshness, and LLM remain pending. See n8n/README.md; commit/push each microtask and stop for review.
 
 - Latest completed microtask: local transactional PostgreSQL persistence in
   `internal/ingestion/import.go`, migration 001 in `internal/database/`, and

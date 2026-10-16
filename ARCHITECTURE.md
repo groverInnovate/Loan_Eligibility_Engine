@@ -90,7 +90,7 @@ Daily schedule → fetch allowlisted HDFC/ICICI/Bajaj pages → extract labeled 
 
 ### Workflow B
 
-Implemented locally: the authenticated ingestion webhook atomically accepts one pending matching run per committed batch and snapshots current product-version references. Duplicate delivery reuses that snapshot; invalid batches are declined, and no products defers acceptance for retry. Matching evaluation and processing recovery remain pending.
+Implemented locally: the authenticated ingestion webhook atomically accepts one pending matching run per committed batch and snapshots current product-version references. Duplicate delivery reuses that snapshot; invalid batches are declined, and no products defers acceptance for retry. A separate authenticated n8n page workflow now reads batch users and frozen rules, pruning only supported unconditional mandatory failures. User-based cursors advance across empty-survivor pages. It returns candidate pages and counts without changing run state. Full evaluation, processing claims/recovery, and persistence remain pending.
 
 Webhook → durable run claim → snapshot available product/rule versions and stable user input versions → keyset page users → SQL definite-failure pruning → n8n conditional/preference/unknown evaluation → optional cached semantic interpretation → deterministic result classification → bulk writes/checkpoints. Mark complete only after all pages. Persist notification-dispatch intent with completion, then invoke C as the fast path; recovery replays intent if invocation is lost.
 

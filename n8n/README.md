@@ -79,3 +79,29 @@ python3 scripts/test-discovery.py hdfc
 
 Tests cover repeat delivery, missing sections/claims, changed-source history, and
 unresolved conflict preservation through PostgreSQL writes and repeated refreshes.
+
+## SQL pre-filter page
+
+`Clickpe - SQL Pre-filter Page` exposes authenticated POST
+`/webhook/clickpe-prefilter-page`, using the existing `X-Clickpe-Token` header.
+Example body:
+
+```json
+{"run_id":"matching:your-batch-id","after_user_id":null,"page_size":250}
+```
+
+Each call reads one user page from the run's batch and its frozen product versions.
+The response includes candidates, rules/evidence once per product, page counts,
+`next_cursor`, and `has_more`. Pass `next_cursor` as `after_user_id` while
+`has_more` is true, even when the candidate array is empty. Page size is 1–1000.
+An unknown run returns `run_found: false` with empty results.
+
+Only unconditional mandatory age/credit bounds and explicit salaried-only
+requirements prune pairs. Conditional/preferred rules, conflicts, missing facts,
+and unsupported rules survive for later evaluation. This is read-only candidate
+selection; it does not auto-process batches or write final matches. Existing
+indexes support the batch/version lookups; no migration or dependency was added.
+
+SQL source: `n8n/sql/prefilter-page.sql` (mirrored in the workflow export). Tests
+check boundaries, batch isolation, snapshots, empty-survivor pages, page sizes,
+and equivalence with a direct reference evaluator using labeled synthetic data.

@@ -1,0 +1,121 @@
+{
+  "id": "clickpePrefilterPage",
+  "name": "Clickpe - SQL Pre-filter Page",
+  "active": false,
+  "nodes": [
+    {
+      "id": "prefilter-webhook",
+      "name": "Pre-filter Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "clickpe-prefilter-page",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "clickpe-prefilter-page",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "clickpeWebhookAuth",
+          "name": "Clickpe ingestion webhook"
+        }
+      }
+    },
+    {
+      "id": "validate-page",
+      "name": "Validate Page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const body = $json.body ?? {};\nconst {run_id, after_user_id = null, page_size = 250} = body;\nif (typeof run_id !== 'string' || !run_id.trim() || (after_user_id !== null && typeof after_user_id !== 'string') || !Number.isInteger(page_size) || page_size < 1 || page_size > 1000) {\n  throw new Error('Expected run_id, optional after_user_id, and page_size between 1 and 1000');\n}\nreturn [{json: {run_id, after_user_id, page_size}}];\n"
+      }
+    },
+    {
+      "id": "prefilter-page",
+      "name": "Select Candidate Page",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH run AS MATERIALIZED (\n    SELECT run_id,batch_id FROM matching_runs WHERE run_id=$1\n), fetched AS MATERIALIZED (\n    SELECT u.user_id,u.age,u.credit_score,u.monthly_income_paise,u.employment_status\n    FROM import_users u JOIN run r USING (batch_id)\n    WHERE $2::text IS NULL OR u.user_id>$2\n    ORDER BY u.user_id LIMIT ($3::integer + 1)\n), page AS MATERIALIZED (\n    SELECT * FROM fetched ORDER BY user_id LIMIT $3::integer\n), products AS MATERIALIZED (\n    SELECT v.product_id,v.version_hash,v.rules,v.evidence\n    FROM run_products rp JOIN product_rule_versions v USING (product_id,version_hash)\n    WHERE rp.run_id=$1\n), hard_rules AS MATERIALIZED (\n    SELECT p.product_id,r->>'field' AS field,r->>'operator' AS operator,r->>'value' AS text_value,\n        CASE WHEN jsonb_typeof(r->'value')='number' THEN (r->>'value')::numeric END AS value,\n        CASE WHEN jsonb_typeof(r->'min')='number' THEN (r->>'min')::numeric END AS min,\n        CASE WHEN jsonb_typeof(r->'max')='number' THEN (r->>'max')::numeric END AS max\n    FROM products p CROSS JOIN LATERAL jsonb_array_elements(p.rules) r\n    WHERE r->>'classification'='mandatory'\n      AND r->>'field' IN ('age','credit_score','employment_status')\n      AND NOT (r ?| ARRAY['condition','conflict','required_inputs','unresolved_mapping','basis'])\n      AND (r->>'field'<>'age' OR COALESCE(r->>'unit','years')='years')\n), candidates AS MATERIALIZED (\n    SELECT u.*,p.product_id,p.version_hash\n    FROM page u CROSS JOIN products p\n    WHERE NOT EXISTS (\n        SELECT 1 FROM hard_rules r WHERE r.product_id=p.product_id\n        AND CASE WHEN r.field='employment_status' THEN\n            r.operator='equals' AND r.text_value='Salaried' AND u.employment_status<>'Salaried'\n        ELSE CASE r.operator\n            WHEN 'at_least' THEN (CASE r.field WHEN 'age' THEN u.age ELSE u.credit_score END)<r.value\n            WHEN 'at_most' THEN (CASE r.field WHEN 'age' THEN u.age ELSE u.credit_score END)>r.value\n            WHEN 'equals' THEN (CASE r.field WHEN 'age' THEN u.age ELSE u.credit_score END)<>r.value\n            WHEN 'between' THEN r.min<=r.max AND\n                ((CASE r.field WHEN 'age' THEN u.age ELSE u.credit_score END)<r.min OR\n                 (CASE r.field WHEN 'age' THEN u.age ELSE u.credit_score END)>r.max)\n        END END IS TRUE\n    )\n)\nSELECT $1::text AS run_id,EXISTS(SELECT 1 FROM run) AS run_found,\n    (SELECT max(user_id) FROM page) AS next_cursor,\n    (SELECT count(*)>$3::integer FROM fetched) AS has_more,\n    (SELECT count(*)::integer FROM page) AS users_scanned,\n    (SELECT count(*)::integer FROM products) AS product_count,\n    (SELECT count(*) FROM page)*(SELECT count(*) FROM products) AS pairs_considered,\n    (SELECT count(*)::integer FROM candidates) AS candidate_count,\n    COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.user_id,c.product_id) FROM candidates c),'[]'::jsonb) AS candidates,\n    COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.product_id) FROM products p),'[]'::jsonb) AS products;\n",
+        "options": {
+          "queryReplacement": "={{ [$json.run_id, $json.after_user_id, $json.page_size] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "clickpeAppPostgres",
+          "name": "Clickpe application PostgreSQL"
+        }
+      }
+    },
+    {
+      "id": "respond-page",
+      "name": "Return Page",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Pre-filter Request": {
+      "main": [
+        [
+          {
+            "node": "Validate Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Page": {
+      "main": [
+        [
+          {
+            "node": "Select Candidate Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Candidate Page": {
+      "main": [
+        [
+          {
+            "node": "Return Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
