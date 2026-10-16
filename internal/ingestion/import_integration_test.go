@@ -61,7 +61,7 @@ func TestImportPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		var n int
-		if err := conn.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 2 {
+		if err := conn.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 3 {
 			t.Fatalf("migrations=%d error=%v", n, err)
 		}
 	})

@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path"
+	"syscall"
 	"time"
 
 	"clickpe/internal/database"
 	"clickpe/internal/ingestion"
+	"clickpe/internal/relay"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -22,12 +25,12 @@ func main() {
 }
 
 func run() error {
-	usage := "usage: clickpe migrate | import <batch-id> <csv-path> | handle-event <event.json> <object-dir>"
+	usage := "usage: clickpe migrate | import <batch-id> <csv-path> | handle-event <event.json> <object-dir> | relay | relay-once"
 	if len(os.Args) < 2 {
 		return fmt.Errorf("%s", usage)
 	}
 	switch os.Args[1] {
-	case "migrate":
+	case "migrate", "relay", "relay-once":
 		if len(os.Args) != 2 {
 			return fmt.Errorf("%s", usage)
 		}
@@ -42,6 +45,10 @@ func run() error {
 		return fmt.Errorf("set DATABASE_URL for the application database")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	if os.Args[1] == "relay" {
+		cancel()
+		ctx, cancel = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	}
 	defer cancel()
 	conn, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
 	// Connection errors may include credentials from a malformed DSN; do not print.
@@ -49,6 +56,36 @@ func run() error {
 		return fmt.Errorf("database connection failed; check configuration and service health")
 	}
 	defer conn.Close(context.Background())
+	if os.Args[1] == "relay" || os.Args[1] == "relay-once" {
+		webhookURL, token := os.Getenv("RELAY_WEBHOOK_URL"), os.Getenv("RELAY_WEBHOOK_TOKEN")
+		if webhookURL == "" || token == "" {
+			return fmt.Errorf("set RELAY_WEBHOOK_URL and RELAY_WEBHOOK_TOKEN")
+		}
+		if os.Args[1] == "relay" {
+			fmt.Println("Outbox relay polling for pending events.")
+		}
+		for {
+			attempted, err := relay.DispatchOnce(ctx, conn, webhookURL, token)
+			if os.Args[1] == "relay-once" {
+				fmt.Printf("attempted=%t\n", attempted)
+				return err
+			}
+			if ctx.Err() != nil {
+				return nil
+			}
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "relay:", err)
+			}
+			if attempted && err == nil {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(3 * time.Second):
+			}
+		}
+	}
 	if os.Args[1] == "migrate" {
 		if err := database.Migrate(ctx, conn); err != nil {
 			return fmt.Errorf("migration failed: %w", err)

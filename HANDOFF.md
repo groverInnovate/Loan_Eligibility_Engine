@@ -19,7 +19,7 @@ First inspect the current repository state, summarize what is confirmed versus s
 
 ## Status at handoff
 
-- Latest (2026-10-17): outbox migration 002 adds one users.ingested event committed with each successful import; existing ingested batches are backfilled. Success/duplicate/invalid-input and outbox-failure rollback tests passed, along with go vet. n8n dispatch remains pending. Git origin is the private groverInnovate/Loan_Eligibility_Engine repo; commit/push every completed microtask. Stop for review. Older bullets are historical.
+- Latest (2026-10-17): Go relay and Clickpe - Ingestion Receipt workflow published locally. Migration 003 adds retry metadata/receipts. Full tests/go vet passed; real n8n delivery/duplicates verified and unauthenticated requests rejected. Both existing events delivered once. See n8n/README.md; matching is not implemented. Commit/push every microtask; stop for review. Older bullets are historical.
 
 - Latest completed microtask: local transactional PostgreSQL persistence in
   `internal/ingestion/import.go`, migration 001 in `internal/database/`, and

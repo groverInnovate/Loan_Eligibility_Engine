@@ -20,6 +20,9 @@ if not password:
 env = os.environ.copy()
 env["DATABASE_URL"] = "postgresql://clickpe_app:" + quote(password, safe="") + "@127.0.0.1:5432/clickpe?sslmode=disable"
 env["TEST_DATABASE_URL"] = env["DATABASE_URL"]
+env.setdefault("RELAY_WEBHOOK_URL", "http://127.0.0.1:5678/webhook/clickpe-ingestion-receipt")
+if settings.get("RELAY_WEBHOOK_TOKEN"):
+    env.setdefault("RELAY_WEBHOOK_TOKEN", settings["RELAY_WEBHOOK_TOKEN"])
 env.setdefault("GOCACHE", "/tmp/clickpe-go-build")
 cache = root / "offline-resources/module-cache"
 if cache.is_dir():
