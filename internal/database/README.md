@@ -11,6 +11,9 @@ migrations evolve the application tables on an existing installation.
 - `import_users`: profiles owned by a batch, with `(batch_id,user_id)` as the
   primary key and a foreign key to its batch. It does not make emails unique.
 
+`002_ingestion_outbox.sql` adds one pending `users.ingested` event per successful
+batch, including existing imports. Sending these events to n8n is still pending.
+
 Run from the project root:
 
 ```sh

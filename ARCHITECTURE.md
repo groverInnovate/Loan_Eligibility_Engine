@@ -67,7 +67,7 @@ Deploy infrastructure, run schema migrations, launch Docker Compose, import/acti
 3. Browser uploads bytes directly to private S3. PUT versus POST, server-side size constraints, checksum/version behavior, and immutable processing identity are still to finalize.
 4. S3 emits an object-created event to the queue for the allowed incoming prefix. Lambda claims this object's batch/version, rejecting mismatched or already superseded identities.
 5. Go streams/validates CSV and writes bounded batches into import records. Implemented locally: up to 250 profiles per INSERT inside one whole-file transaction; any invalid row rolls back all profiles. Profiles are keyed by batch/user identity. No separate staging table is needed for this initial transaction strategy. No incomplete batch is eligible for B.
-6. In one database transaction, promote/commit accepted data, mark ingestion complete, and write `users.ingested` dispatch intent to the application outbox.
+6. Implemented locally: commit accepted profiles, mark ingestion complete, and write one `users.ingested` event to `outbox_events` in the same transaction. Dispatch to n8n remains pending.
 7. Successful ingestion returns so the SQS integration can acknowledge the message. Transient failures retry; invalid input produces a visible failed batch rather than an endless retry loop. Exhausted unexpected failures land in the DLQ.
 
 ### Reliable B trigger: Go relay

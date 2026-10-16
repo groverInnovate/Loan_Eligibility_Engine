@@ -78,9 +78,9 @@ processing batch returns ErrBatchInProgress; it is not reclaimed automatically.
 2. Begin a transaction and stream validation into a buffer of at most 250 profiles.
 3. Flush full buffers using parameterized multi-row INSERTs. Rows are uncommitted:
    other connections cannot see them yet. A bounded write is not a separate commit.
-4. On full validation success, flush the remainder and update the batch to
-   `ingested` in the SAME transaction. COMMIT publishes all rows and the state
-   together. Later matching must select only ingested batches.
+4. On full validation success, flush the remainder, mark the batch `ingested`,
+   and insert one `users.ingested` outbox event in the SAME transaction. COMMIT
+   publishes profiles, state, and event together. Duplicate imports reuse it.
 5. On validation, read, or database error, ROLLBACK removes all profile inserts,
    including buffers already flushed. Then update the durable batch to `failed`
    outside that rolled-back transaction, with zero accepted rows.

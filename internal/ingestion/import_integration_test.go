@@ -61,7 +61,7 @@ func TestImportPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		var n int
-		if err := conn.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 1 {
+		if err := conn.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 2 {
 			t.Fatalf("migrations=%d error=%v", n, err)
 		}
 	})
@@ -82,6 +82,22 @@ func TestImportPostgres(t *testing.T) {
 				t.Fatalf("income=%d error=%v", income, err)
 			}
 		}
+	})
+
+	t.Run("outbox insert failure rolls back profiles and completion", func(t *testing.T) {
+		if _, err := conn.Exec(ctx, `ALTER TABLE outbox_events ADD CONSTRAINT test_outbox_failure CHECK (false) NOT VALID`); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if _, err := conn.Exec(ctx, `ALTER TABLE outbox_events DROP CONSTRAINT test_outbox_failure`); err != nil {
+				t.Error(err)
+			}
+		}()
+		result, err := Import(ctx, conn, rand.Text(), strings.NewReader(profileCSV(251)))
+		if err == nil {
+			t.Fatal("expected outbox rejection")
+		}
+		assertBatch(t, ctx, conn, result.BatchID, "failed", 0, 251, 0)
 	})
 
 	t.Run("local SQS S3 event duplicate delivery", func(t *testing.T) {
@@ -128,11 +144,22 @@ func TestImportPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var firstEventID string
+		if err := conn.QueryRow(ctx, `SELECT event_id FROM outbox_events WHERE batch_id=$1`, id).Scan(&firstEventID); err != nil {
+			t.Fatal(err)
+		}
 		second, err := Import(ctx, conn, id, failingReader{})
 		if err != nil || second != first {
 			t.Fatalf("first=%+v second=%+v error=%v", first, second, err)
 		}
 		assertBatch(t, ctx, conn, id, "ingested", 251, 251, 251)
+		var replayEventID string
+		if err := conn.QueryRow(ctx, `SELECT event_id FROM outbox_events WHERE batch_id=$1`, id).Scan(&replayEventID); err != nil {
+			t.Fatal(err)
+		}
+		if replayEventID != firstEventID {
+			t.Fatal("duplicate delivery replaced the event")
+		}
 		var batches int
 		if err := conn.QueryRow(ctx, `SELECT count(*) FROM import_batches WHERE batch_id=$1`, id).Scan(&batches); err != nil || batches != 1 {
 			t.Fatalf("batches=%d error=%v", batches, err)
@@ -323,5 +350,17 @@ func assertBatch(t *testing.T, ctx context.Context, conn *pgx.Conn, id, wantStat
 	}
 	if status != wantStatus || accepted != wantAccepted || validated != wantValidated || users != wantUsers || !finished {
 		t.Fatalf("status=%s accepted=%d validated=%d users=%d finished=%t", status, accepted, validated, users, finished)
+	}
+	var events, pending int
+	if err := conn.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE delivered_at IS NULL)
+		FROM outbox_events WHERE batch_id=$1 AND event_type='users.ingested'`, id).Scan(&events, &pending); err != nil {
+		t.Fatal(err)
+	}
+	wantEvents := 0
+	if wantStatus == "ingested" {
+		wantEvents = 1
+	}
+	if events != wantEvents || pending != wantEvents {
+		t.Fatalf("events=%d pending=%d want=%d", events, pending, wantEvents)
 	}
 }

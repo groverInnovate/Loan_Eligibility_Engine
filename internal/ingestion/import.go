@@ -93,6 +93,10 @@ func Import(ctx context.Context, conn *pgx.Conn, batchID string, input io.Reader
 			err = errors.New("batch is no longer processing")
 		}
 	}
+	if err == nil {
+		_, err = tx.Exec(ctx, `INSERT INTO outbox_events (event_id,event_type,batch_id)
+			VALUES ('users.ingested:' || $1,'users.ingested',$1)`, result.BatchID)
+	}
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		rollbackErr := tx.Rollback(cleanup)

@@ -19,7 +19,7 @@ First inspect the current repository state, summarize what is confirmed versus s
 
 ## Status at handoff
 
-- Latest (2026-10-17): local SQS/S3 handler and sample events/files implemented. CLI `handle-event <event.json> <object-dir>`; see internal/ingestion/README.md. Duplicate delivery and invalid-row rollback tested with PostgreSQL; full tests and go vet passed. No AWS access/new migration/dependency. Real object-version binding/retry configuration pending. Keep docs/comments concise; stop for review. Older bullets are historical.
+- Latest (2026-10-17): outbox migration 002 adds one users.ingested event committed with each successful import; existing ingested batches are backfilled. Success/duplicate/invalid-input and outbox-failure rollback tests passed, along with go vet. n8n dispatch remains pending. Git origin is the private groverInnovate/Loan_Eligibility_Engine repo; commit/push every completed microtask. Stop for review. Older bullets are historical.
 
 - Latest completed microtask: local transactional PostgreSQL persistence in
   `internal/ingestion/import.go`, migration 001 in `internal/database/`, and
