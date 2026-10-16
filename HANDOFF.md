@@ -19,7 +19,7 @@ First inspect the current repository state, summarize what is confirmed versus s
 
 ## Status at handoff
 
-- Latest (2026-10-17): Go relay and Clickpe - Ingestion Receipt workflow published locally. Migration 003 adds retry metadata/receipts. Full tests/go vet passed; real n8n delivery/duplicates verified and unauthenticated requests rejected. Both existing events delivered once. See n8n/README.md; matching is not implemented. Commit/push every microtask; stop for review. Older bullets are historical.
+- Latest (2026-10-17): ICICI discovery published in local n8n (daily 09:00 Asia/Kolkata). Migration 004 applied. Live repeat runs saved one product/one rule version; missing-section tests preserve last-good data. Evidence and conditional/preferred semantics retained. See n8n/README.md. All discovery/Go regression tests and go vet passed. Other lenders, LLM interpretation, and matching remain pending. Commit/push every microtask; stop for review. Older bullets are historical.
 
 - Latest completed microtask: local transactional PostgreSQL persistence in
   `internal/ingestion/import.go`, migration 001 in `internal/database/`, and

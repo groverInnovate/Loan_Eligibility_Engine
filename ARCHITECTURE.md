@@ -84,6 +84,8 @@ The relay exists to bridge database commit and webhook delivery and provide a no
 
 ### Workflow A
 
+Implemented locally: ICICI salaried personal-loan discovery, evidence-preserving rule versions, repeat-safe upserts, and missing-section rejection. HDFC/Bajaj, LLM interpretation, and freshness expiry remain pending.
+
 Daily schedule → fetch allowlisted HDFC/ICICI/Bajaj pages → extract labeled sections/footnotes → compare relevant-content hash → deterministic and constrained LLM interpretation → evidence/schema/semantic validation → versioned product updates. Record conflicts/failures; keep last-good versions subject to freshness policy. Save source evidence snapshots in S3 when selected.
 
 ### Workflow B

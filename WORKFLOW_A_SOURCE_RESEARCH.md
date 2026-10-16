@@ -2,6 +2,8 @@
 
 Checked: 2026-10-16, Asia/Kolkata. Status: user confirmed HDFC Bank, ICICI Bank, and Bajaj Finance as the three sources. Extraction implementation and conflict resolution remain to be finalized.
 
+Implementation update, 2026-10-17: ICICI discovery now runs in local n8n against the live official pages. Repeated runs reused one product/version; missing-section checks and last-good retention passed using n8n's actual HTML converter and archived excerpts. Robots rules were rechecked for ClickpeAssignmentResearch/0.1. AWS retrieval and the other two lenders remain untested.
+
 ## Recommendation
 
 Use HDFC Bank, ICICI Bank, and Bajaj Finance official pages as the initial shortlist. Run n8n HTTP Request → source-specific HTML section extraction → deterministic/schema-constrained interpretation → validation → versioned PostgreSQL upsert. No evidence from these checks requires browser rendering for the initial implementation.

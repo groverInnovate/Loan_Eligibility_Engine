@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Import the local receipt workflow and encrypted credentials through n8n CLI."""
+"""Import and publish local workflows and encrypted credentials through n8n CLI."""
 import json
 from pathlib import Path
 import secrets
 import subprocess
+import sys
 
 root = Path(__file__).resolve().parent.parent
 env_file = root / ".env"
@@ -27,8 +28,10 @@ def n8n(*args, payload=None):
                    input=payload, cwd=root, check=True)
 
 n8n("import:credentials", "--input=/dev/stdin", payload=json.dumps(credentials).encode())
-n8n("import:workflow", "--input=/dev/stdin",
-    payload=(root / "n8n/workflows/ingestion-receipt.json").read_bytes())
-n8n("publish:workflow", "--id=clickpeIngestionReceipt")
+workflows = [root / name for name in sys.argv[1:]] or sorted((root / "n8n/workflows").glob("*.json"))
+for path in workflows:
+    workflow = json.loads(path.read_text())
+    n8n("import:workflow", "--input=/dev/stdin", payload=path.read_bytes())
+    n8n("publish:workflow", "--id=" + workflow["id"])
 subprocess.run(["docker", "compose", "restart", "n8n"], cwd=root, check=True)
-print("Receipt workflow published. Wait for n8n readiness before starting the relay.")
+print("Workflows published. Wait for n8n readiness before calling their webhooks.")

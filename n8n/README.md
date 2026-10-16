@@ -6,7 +6,7 @@ python3 scripts/setup-n8n.py
 python3 scripts/local-go.py run ./cmd/clickpe relay
 ```
 
-Setup imports/publishes `workflows/ingestion-receipt.json` and briefly restarts n8n.
+Setup imports/publishes the workflow exports and briefly restarts n8n.
 It preserves/generates a private webhook token in `.env` and imports credentials
 through stdin into n8n's encrypted store. Exported workflow JSON contains no secrets.
 
@@ -18,3 +18,20 @@ deliveries reuse the receipt. `relay-once` attempts at most one due event.
 Local endpoint: `http://127.0.0.1:5678/webhook/clickpe-ingestion-receipt`.
 Override `RELAY_WEBHOOK_URL` for another endpoint. Restart the relay after a lost
 database connection. This workflow records receipt only; matching is still pending.
+
+## ICICI discovery
+
+`Clickpe - ICICI Product Discovery` fetches the official eligibility/rate pages,
+extracts one salaried product, and preserves source excerpts and immutable rule
+versions. Unchanged refreshes reuse the version. Missing sections fail before
+saving; the last good version remains. The published schedule runs daily at
+09:00 Asia/Kolkata. Conditional-language LLM interpretation is still pending.
+
+```sh
+python3 scripts/run-discovery.py
+python3 scripts/test-discovery.py
+```
+
+Tests use archived excerpts and temporary database tables. They check the exact
+HTML converter, Code node, and SQL; they also ensure `icici-extract.js` matches
+the workflow export. `run-discovery.py` performs a real live n8n execution.
