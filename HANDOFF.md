@@ -19,7 +19,7 @@ First inspect the current repository state, summarize what is confirmed versus s
 
 ## Status at handoff
 
-- Latest (2026-10-17): `Evaluate Eligibility` Code node added after SQL in the existing page workflow. Source `n8n/evaluate-eligibility.js`; tests `python3 scripts/test-eligibility.py`. Results preserve unknowns/conflicts, keep preferences separate, and include explanations and frozen versions. Optional use_demo_assumptions defaults false and records provenance when enabled for the supplied dataset. Tests cover bank rules, missing facts, boundaries, determinism, empty pages, and SQL consistency (528 synthetic pairs); Go tests/vet pass. No new migration/dependency or match persistence. Automatic batch processing, claims/recovery, result persistence, freshness, and LLM remain pending. See n8n/README.md; commit/push each microtask and stop for review.
+- Latest (2026-10-17): evaluated pages now save atomically in the n8n page workflow. Migration 006 adds matching_pages, match_evaluations, and run policy/progress. First save freezes assumptions/evaluator version; identical retries reuse saved rows without rewinding. Sequential cursor checks prevent skipped pages; empty survivors advance. Tests cover duplicates, conflicting settings, late rollback, snapshot FK, empty/terminal pages, evaluator/SQL/Go regressions; vet passes. Run status stays pending; pages_exhausted is not final completion. Automatic processing, recovery, final matches, notifications, freshness, and LLM remain pending. See n8n/README.md; commit/push each microtask and stop for review.
 
 - Latest completed microtask: local transactional PostgreSQL persistence in
   `internal/ingestion/import.go`, migration 001 in `internal/database/`, and

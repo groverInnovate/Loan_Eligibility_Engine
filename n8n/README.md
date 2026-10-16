@@ -99,9 +99,9 @@ An unknown run returns `run_found: false` with empty results.
 Only unconditional mandatory age/credit bounds and explicit salaried-only
 requirements prune pairs. Conditional/preferred rules, conflicts, missing facts,
 and unsupported rules survive for later evaluation. An evaluator Code node then
-classifies each survivor with rule-level reasons. This is read-only page
-evaluation; it does not auto-process batches or write final matches. Existing
-indexes support the batch/version lookups; no migration or dependency was added.
+classifies each survivor with rule-level reasons. Evaluated pages now save results
+and progress before returning. It does not auto-process batches or create final notification-ready matches. Existing indexes
+support the batch/version reads; migration 006 adds transactional page saving.
 
 SQL source: `n8n/sql/prefilter-page.sql` (mirrored in the workflow export). Tests
 check boundaries, batch isolation, snapshots, empty-survivor pages, page sizes,
@@ -130,4 +130,26 @@ python3 scripts/test-eligibility.py
 Tests use archived rules from all three banks and isolated PostgreSQL tables.
 They check boundaries, missing facts, preferences, conflicts, assumptions, repeat
 determinism, empty pages, and absence of false SQL exclusions across synthetic
-profiles. No migration, dependency, LLM call, or match persistence was added.
+profiles. No new dependency or LLM call was added.
+
+## Saving evaluated pages
+
+Migration 006 adds `matching_pages`, `match_evaluations`, and run progress fields.
+The page endpoint now saves evaluations and advances the cursor in one database
+transaction. The first successful save freezes `use_demo_assumptions` and the
+evaluator version; use the same setting on every subsequent request.
+
+Start with `after_user_id: null`, then follow `next_cursor` while `has_more` is
+true. Retrying an identical page reuses its saved record (`persistence.duplicate`);
+changed content/page size, conflicting settings, and skipped cursors are rejected.
+Old-page retries do not rewind progress. Pages with zero candidates still save
+progress; reads beyond the end return `already_exhausted` without extra writes.
+Unknown runs return `unknown_run` without writes.
+
+Results retain status, reasons, preferences, evaluator version, and frozen product
+version. A failure rolls back results, page metadata, settings, and cursor together.
+`pages_exhausted` records the end of paging; run status stays pending until the
+completion/notification microtask. Automatic processing and recovery are deferred.
+
+`python3 scripts/test-eligibility.py` also checks duplicate/old retries, conflicting
+settings, snapshot references, rollback after result inserts, and empty pages.

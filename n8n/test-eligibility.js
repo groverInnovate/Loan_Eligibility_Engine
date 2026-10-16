@@ -161,6 +161,91 @@ async function main() {
         }
       }
     }
+    const savePageSQL = node('Save Evaluated Page').parameters.query;
+    const createRun = async (id, ids) => {
+      await connection.none('INSERT INTO import_batches (batch_id) VALUES ($1)', [id]);
+      await connection.none(`INSERT INTO import_users SELECT $1,user_id,name,email,monthly_income_paise,credit_score,employment_status,age FROM import_users WHERE batch_id='test-batch' AND user_id=ANY($2::text[])`, [id,ids]);
+      await connection.none("UPDATE import_batches SET status='ingested',accepted_rows=$2,validated_rows=$2,finished_at=now() WHERE batch_id=$1", [id,ids.length]);
+      await connection.none("INSERT INTO outbox_events (event_id,event_type,batch_id) VALUES ('users.ingested:' || $1,'users.ingested',$1)", [id]);
+      return (await connection.one("SELECT accept_matching_run('users.ingested:' || $1,$1) AS run_id", [id])).run_id;
+    };
+    const evaluatedPage = async (id, after, size, demo) => evaluate(await connection.one(input.sql, [id,after,size]), {use_demo_assumptions:demo});
+    const persist = async (page, after, size) => (await connection.one(savePageSQL, [JSON.stringify(page),after,size])).page.persistence;
+    const state = id => connection.one(`SELECT use_demo_assumptions,evaluator_version,last_user_id,pages_saved,pages_exhausted,
+      (SELECT count(*)::int FROM matching_pages WHERE run_id=$1) AS pages,
+      (SELECT count(*)::int FROM match_evaluations WHERE run_id=$1) AS evaluations
+      FROM matching_runs WHERE run_id=$1`, [id]);
+    const ids = users.slice(0,21).map(u => u.user_id);
+    const retryRun = await createRun('retry-batch',ids);
+    const retryPage = await evaluatedPage(retryRun,null,7,true);
+    assert.deepEqual(await persist(retryPage,null,7), {saved:true,duplicate:false,page_number:1});
+    const savedState = await state(retryRun);
+    assert.equal(savedState.use_demo_assumptions,true);
+    assert.equal(savedState.last_user_id,retryPage.next_cursor);
+    assert.equal(savedState.evaluations,retryPage.evaluations.length);
+    assert.deepEqual(await persist(retryPage,null,7), {saved:true,duplicate:true,page_number:1});
+    assert.deepEqual(await state(retryRun),savedState);
+    assert.deepEqual((await connection.many('SELECT evaluation FROM match_evaluations WHERE run_id=$1 ORDER BY user_id,product_id', [retryRun])).map(row => row.evaluation),retryPage.evaluations);
+    await assert.rejects(() => persist({...retryPage,assumption_policy:'none'},null,7), /setting or evaluator version conflicts/);
+    await assert.rejects(() => persist({...retryPage,evaluator_version:'different-version'},null,7), /setting or evaluator version conflicts/);
+    await assert.rejects(() => persist({...retryPage,unexpected_change:true},null,7), /Retry differs/);
+    await assert.rejects(() => persist(retryPage,null,8), /Retry differs/);
+    assert.deepEqual(await state(retryRun),savedState);
+    const second = await evaluatedPage(retryRun,retryPage.next_cursor,7,true);
+    await persist(second,retryPage.next_cursor,7);
+    const afterSecond = await state(retryRun);
+    assert.equal(afterSecond.pages_saved,2);
+    await persist(retryPage,null,7);
+    assert.deepEqual(await state(retryRun),afterSecond);
+    const skipped = await evaluatedPage(retryRun,'u020',7,true);
+    await assert.rejects(() => persist(skipped,'u020',7), /does not follow run progress/);
+
+    const rollbackRun = await createRun('rollback-batch',ids);
+    const rollbackPage = await evaluatedPage(rollbackRun,null,7,true);
+    const beforeFailure = await state(rollbackRun);
+    await assert.rejects(() => persist({...rollbackPage,next_cursor:'u020'},null,7), /boundary or evaluation count mismatch/);
+    await connection.none("ALTER TABLE matching_runs ADD CONSTRAINT test_checkpoint_failure CHECK (batch_id<>'rollback-batch' OR pages_saved=0) NOT VALID");
+    try {
+      await assert.rejects(() => persist(rollbackPage,null,7), /test_checkpoint_failure/);
+      assert.deepEqual(await state(rollbackRun),beforeFailure);
+    } finally {
+      await connection.none('ALTER TABLE matching_runs DROP CONSTRAINT test_checkpoint_failure');
+    }
+    await persist(await evaluatedPage(rollbackRun,null,7,false),null,7);
+    assert.equal((await state(rollbackRun)).use_demo_assumptions,false);
+
+    const badVersionRun = await createRun('bad-version',ids);
+    const badVersionPage = await evaluatedPage(badVersionRun,null,7,false);
+    badVersionPage.evaluations[0].version_hash='not-in-snapshot';
+    badVersionPage.candidates[0].version_hash='not-in-snapshot';
+    await assert.rejects(() => persist(badVersionPage,null,7), /foreign key constraint/);
+    assert.equal((await state(badVersionRun)).pages,0);
+    assert.equal((await state(badVersionRun)).use_demo_assumptions,null);
+
+    await connection.one(saveSQL, [JSON.stringify({...products[0],product_id:'unsupported-unit',rules:[numericRule('age','at_least',120)]})]);
+    const emptyRun = await createRun('empty-page',['u000','u001','u036']);
+    const noSurvivors = await evaluatedPage(emptyRun,null,2,false);
+    assert.equal(noSurvivors.candidate_count,0);
+    assert.equal(noSurvivors.users_scanned,2);
+    assert.equal(noSurvivors.has_more,true);
+    await persist(noSurvivors,null,2);
+    const emptyState = await state(emptyRun);
+    assert.equal(emptyState.last_user_id,'u001');
+    assert.equal(emptyState.pages,1);
+    assert.equal(emptyState.evaluations,0);
+    assert.equal(emptyState.use_demo_assumptions,false);
+    const tail = await evaluatedPage(emptyRun,noSurvivors.next_cursor,2,false);
+    await assert.rejects(() => persist({...tail,assumption_policy:'supplied_demo_dataset'},noSurvivors.next_cursor,2), /setting or evaluator version conflicts/);
+    await persist(tail,noSurvivors.next_cursor,2);
+    const finished = await state(emptyRun);
+    assert.equal(finished.pages_exhausted,true);
+    assert.equal(finished.last_user_id,'u036');
+    const terminal = await evaluatedPage(emptyRun,tail.next_cursor,2,false);
+    assert.deepEqual(await persist(terminal,tail.next_cursor,2), {saved:false,reason:'already_exhausted'});
+    assert.deepEqual(await state(emptyRun),finished);
+    const unknown = await evaluatedPage('unknown-run',null,2,false);
+    assert.deepEqual(await persist(unknown,null,2), {saved:false,reason:'unknown_run'});
+    console.log('Page persistence tests passed: duplicate/old retries, frozen settings/version, rollback after result inserts, snapshot FK, ordered progress, empty survivors, and terminal pages.');
     console.log('Eligibility tests passed: boundaries, missing facts, preferences, conflicts, explicit demo assumptions, repeat determinism, empty pages, and SQL consistency across 132 users / 528 synthetic pairs.');
   } finally {
     await connection.none('SET search_path TO public');

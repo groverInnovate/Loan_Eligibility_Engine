@@ -21,6 +21,11 @@ and event, serializes duplicate deliveries, and atomically saves the receipt,
 run, and snapshot. Any write failure rolls them back together. No products means
 acceptance is deferred; duplicate deliveries keep the existing snapshot.
 
+`006_evaluated_pages.sql` adds page records, evaluation results, and run progress.
+`save_evaluated_page()` locks the run, freezes assumptions/evaluator version,
+checks ordered paging and retries, and bulk-saves results with their checkpoint
+in one transaction. Empty-survivor pages advance; any failure rolls back all writes.
+
 Run from the project root:
 
 ```sh

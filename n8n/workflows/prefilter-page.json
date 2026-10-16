@@ -77,12 +77,48 @@
       }
     },
     {
+      "id": "save-evaluated-page",
+      "name": "Save Evaluated Page",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT $1::jsonb || jsonb_build_object('persistence',save_evaluated_page($1::jsonb,$2::text,$3::integer)) AS page;",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json), $('Validate Page').first().json.after_user_id, $('Validate Page').first().json.page_size] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "clickpeAppPostgres",
+          "name": "Clickpe application PostgreSQL"
+        }
+      }
+    },
+    {
+      "id": "saved-page-response",
+      "name": "Saved Page Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return [{json: $json.page}];"
+      }
+    },
+    {
       "id": "respond-page",
       "name": "Return Page",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        960,
+        1440,
         0
       ],
       "parameters": {
@@ -128,6 +164,28 @@
       ]
     },
     "Evaluate Eligibility": {
+      "main": [
+        [
+          {
+            "node": "Save Evaluated Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Evaluated Page": {
+      "main": [
+        [
+          {
+            "node": "Saved Page Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Saved Page Response": {
       "main": [
         [
           {
