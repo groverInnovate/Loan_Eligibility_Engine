@@ -22,15 +22,48 @@ function extract(name, html) {
     return [value.key, value.returnArray ? texts : getValue(elements, value, options, 1.2)];
   }));
 }
-function normalize(eligibilityHTML, ratesHTML) {
+function normalize(eligibilityHTML, ratesHTML, typesHTML = input.types) {
   const values = {'Extract Eligibility': extract('Extract Eligibility', eligibilityHTML), 'Extract Rates': extract('Extract Rates', ratesHTML)};
+  if (input.lender === 'hdfc') values['Extract Types'] = extract('Extract Types', typesHTML);
   return new Function('$', input.extractor)(name => ({first: () => ({json: values[name]})}))[0].json;
 }
 const product = normalize(input.eligibility, input.rates);
 const isBajaj = input.lender === 'bajaj';
-const failurePattern = isBajaj ? /Bajaj extraction failed/ : /ICICI extraction failed/;
+const isHdfc = input.lender === 'hdfc';
+const failurePattern = new RegExp(`${isHdfc ? 'HDFC' : isBajaj ? 'Bajaj' : 'ICICI'} extraction failed`);
 let invalidInputs, changedRates;
-if (isBajaj) {
+if (isHdfc) {
+  const rule = field => product.rules.find(rule => rule.field === field);
+  assert.equal(rule('age').min, 21);
+  assert.equal(rule('age').max, 60);
+  assert.equal(rule('work_experience_years').value, 2);
+  assert.equal(rule('current_employer_years').value, 1);
+  assert.equal(rule('nationality').value, 'Indian');
+  assert.equal(rule('credit_score').value, null);
+  assert.equal(product.interest_min_bps, 999);
+  assert.equal(product.interest_max_bps, 2400);
+  assert.deepEqual(Object.keys(product.evidence).sort(), ['eligibility', 'interest', 'types']);
+  assert.match(product.evidence.interest.basis, /not_APR/);
+  assert.deepEqual(rule('monthly_income_paise').conflict.claims.map(claim => claim.value), [2500000, 2500000, 5000000]);
+  assertUnresolved(product.rules);
+  const missingEligibility = cheerio.load(input.eligibility);
+  missingEligibility('#eligibility').remove();
+  const missingTypes = cheerio.load(input.types);
+  missingTypes('.cmp-teaser__description').remove();
+  const extraCriterion = cheerio.load(input.eligibility);
+  extraCriterion('.cmp-extended-text').append('<ul><li class="description">New mandatory requirement</li></ul>');
+  invalidInputs = [
+    [missingEligibility.html(), input.rates, input.types],
+    [input.eligibility, input.rates, missingTypes.html()],
+    [extraCriterion.html(), input.rates, input.types],
+    [input.eligibility.replace('minimum net monthly income', 'income unavailable'), input.rates, input.types],
+    [input.eligibility, input.rates.replace('Rack Interest Rate', 'Historical APR'), input.types],
+    [input.eligibility, input.rates, input.types.replace('For non-HDFC Bank customers', 'Other customers')],
+    [input.eligibility, input.rates, input.types.replace('For HDFC Bank customers', 'Other customers')],
+    [input.eligibility, input.rates, input.types.replace('Minimum 21 years', 'Minimum 22 years')],
+  ];
+  changedRates = input.rates.replace('24.00%', '25.00%');
+} else if (isBajaj) {
   const rule = field => product.rules.find(rule => rule.field === field);
   assert.equal(rule('age').operator, 'at_least');
   assert.equal(rule('age').value, 21);
@@ -85,8 +118,22 @@ if (isBajaj) {
   ];
   changedRates = input.rates.replace('16.50%', '17.00%');
 }
-for (const [eligibility, rates] of invalidInputs) {
-  assert.throws(() => normalize(eligibility, rates), failurePattern);
+for (const [eligibility, rates, types] of invalidInputs) {
+  assert.throws(() => normalize(eligibility, rates, types), failurePattern);
+}
+
+function assertUnresolved(rules) {
+  const income = rules.find(rule => rule.field === 'monthly_income_paise');
+  assert.equal(income.classification, 'unknown');
+  assert.equal(income.operator, 'unspecified');
+  assert.equal(income.value, null);
+  assert.equal(income.conflict.status, 'unresolved');
+  assert.equal(income.conflict.review_required, true);
+  assert.equal(income.conflict.claims.length, 3);
+  for (const claim of income.conflict.claims) {
+    assert.match(claim.evidence.url, /^https:\/\/www.hdfc.bank.in\/personal-loan\//);
+    assert.ok(claim.evidence.excerpt.includes('income'));
+  }
 }
 
 async function main() {
@@ -104,8 +151,14 @@ async function main() {
     assert.equal(repeated.current_version_hash, first.current_version_hash);
     assert.equal(repeated.versions_added, 0);
     assert.deepEqual(await connection.one('SELECT (SELECT count(*)::int FROM loan_products) AS products,(SELECT count(*)::int FROM product_rule_versions) AS versions'), {products:1,versions:1});
-    for (const [eligibility, rates] of invalidInputs) {
-      await assert.rejects(async () => save(normalize(eligibility, rates)), failurePattern);
+    if (isHdfc) {
+      const stored = await connection.one('SELECT rules,evidence FROM product_rule_versions');
+      assert.deepEqual(stored.rules, product.rules);
+      assert.deepEqual(stored.evidence, product.evidence);
+      assertUnresolved(stored.rules);
+    }
+    for (const [eligibility, rates, types] of invalidInputs) {
+      await assert.rejects(async () => save(normalize(eligibility, rates, types)), failurePattern);
     }
     const lastGood = await connection.one('SELECT current_version_hash FROM loan_products');
     assert.equal(lastGood.current_version_hash, first.current_version_hash);
@@ -114,7 +167,27 @@ async function main() {
     const revised = await save(changed);
     assert.notEqual(revised.current_version_hash, first.current_version_hash);
     assert.equal((await connection.one('SELECT count(*)::int AS count FROM product_rule_versions')).count, 2);
-    console.log(`${isBajaj ? 'Bajaj' : 'ICICI'} tests passed: evidence, rule semantics, repeat upsert, missing sections, last-good retention, version history.`);
+    if (isHdfc) {
+      const stored = await connection.many('SELECT rules,evidence FROM product_rule_versions');
+      for (const version of stored) {
+        assertUnresolved(version.rules);
+        assert.equal(version.evidence.eligibility.url, product.evidence.eligibility.url);
+        assert.equal(version.evidence.types.url, product.evidence.types.url);
+        assert.equal(version.evidence.interest.url, product.evidence.interest.url);
+      }
+      const conflicting = normalize(input.eligibility, input.rates, input.types.replace('₹50,000', '₹60,000'));
+      const conflictRevision = await save(conflicting);
+      assert.notEqual(conflictRevision.current_version_hash, first.current_version_hash);
+      assertUnresolved(conflicting.rules);
+      const persisted = await connection.one('SELECT rules,evidence FROM product_rule_versions WHERE version_hash=$1', [conflictRevision.current_version_hash]);
+      assert.deepEqual(persisted.rules, conflicting.rules);
+      assert.deepEqual(persisted.evidence, conflicting.evidence);
+      assertUnresolved(persisted.rules);
+      assert.equal(persisted.rules.find(rule => rule.field === 'monthly_income_paise').conflict.claims[2].value, 6000000);
+      assert.equal((await save({...conflicting, retrieved_at: '2026-10-19T00:00:00Z'})).versions_added, 0);
+      assert.equal((await connection.one('SELECT count(*)::int AS count FROM product_rule_versions')).count, 3);
+    }
+    console.log(`${isHdfc ? 'HDFC (including unresolved income conflict)' : isBajaj ? 'Bajaj' : 'ICICI'} tests passed: evidence, rule semantics, repeat upsert, missing sections, last-good retention, version history.`);
   } finally {
     await connection.none('SET search_path TO public');
     await connection.none(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);

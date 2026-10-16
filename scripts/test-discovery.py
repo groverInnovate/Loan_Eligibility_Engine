@@ -7,8 +7,8 @@ import sys
 
 root = Path(__file__).resolve().parent.parent
 lender = sys.argv[1] if len(sys.argv) > 1 else "icici"
-if lender not in ("icici", "bajaj"):
-    sys.exit("Usage: test-discovery.py [icici|bajaj]")
+if lender not in ("icici", "bajaj", "hdfc"):
+    sys.exit("Usage: test-discovery.py [icici|bajaj|hdfc]")
 settings = dict(line.split("=", 1) for line in (root / ".env").read_text().splitlines()
                 if "=" in line and not line.startswith("#"))
 payload = {
@@ -20,6 +20,8 @@ payload = {
     "migration": (root / "internal/database/migrations/004_loan_products.sql").read_text(),
     "password": settings["APP_DB_PASSWORD"],
 }
+if lender == "hdfc":
+    payload["types"] = (root / "n8n/testdata/hdfc-types.html").read_text()
 subprocess.run(["docker", "compose", "exec", "-T", "n8n", "node", "-e",
                 (root / "n8n/test-discovery.js").read_text()],
                cwd=root, input=json.dumps(payload).encode(), check=True)

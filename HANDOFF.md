@@ -19,7 +19,7 @@ First inspect the current repository state, summarize what is confirmed versus s
 
 ## Status at handoff
 
-- Latest (2026-10-17): Bajaj discovery published (09:15 Asia/Kolkata). Live repeat runs reused one version; ICICI/Bajaj tests passed. Maturity age needs a loan term; employer scope is conditional, Business unmapped, income unknown. Non-AI source evidence preserved; no new migration/dependency. See n8n/README.md. HDFC, LLM, and matching remain pending. Commit/push every microtask; stop for review. Older bullets are historical.
+- Latest (2026-10-17): HDFC discovery published (09:30 Asia/Kolkata), preserving all three source pages and unresolved income claims; no threshold selected. Live repeat runs reuse one version. HDFC conflict/missing-section tests and ICICI/Bajaj regressions pass. Existing schema reused; no migration/dependency. See n8n/README.md. All three lenders now have local deterministic discovery; LLM, freshness expiry, and matching remain pending. Commit/push every microtask; stop for review. Older bullets are historical.
 
 - Latest completed microtask: local transactional PostgreSQL persistence in
   `internal/ingestion/import.go`, migration 001 in `internal/database/`, and

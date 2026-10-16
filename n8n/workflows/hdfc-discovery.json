@@ -1,0 +1,377 @@
+{
+  "id": "clickpeHdfcDiscovery",
+  "name": "Clickpe - HDFC Product Discovery",
+  "active": false,
+  "nodes": [
+    {
+      "id": "run-discovery",
+      "name": "Run Discovery",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "daily-discovery",
+      "name": "Daily Discovery",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "fetch-eligibility",
+      "name": "Fetch Eligibility",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "url": "https://www.hdfc.bank.in/personal-loan/eligibility-criteria",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "ClickpeAssignmentResearch/0.1"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "extract-eligibility",
+      "name": "Extract Eligibility",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "sourceData": "json",
+        "dataPropertyName": "data",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "#eligibility .cmp-extended-text:has(h1) h1",
+              "returnValue": "text",
+              "returnArray": false
+            },
+            {
+              "key": "items",
+              "cssSelector": "#eligibility .cmp-extended-text:has(h1) > ul .description",
+              "returnValue": "text",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {
+          "trimValues": true,
+          "cleanUpText": false
+        }
+      }
+    },
+    {
+      "id": "fetch-rates",
+      "name": "Fetch Rates",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "url": "https://www.hdfc.bank.in/personal-loan/interest-rates-and-charges",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "ClickpeAssignmentResearch/0.1"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "extract-rates",
+      "name": "Extract Rates",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "sourceData": "json",
+        "dataPropertyName": "data",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "labels",
+              "cssSelector": ".cmp-extended-text:has(h1) table tr:has(> td:nth-child(2)) > td:nth-child(1)",
+              "returnValue": "text",
+              "returnArray": true
+            },
+            {
+              "key": "values",
+              "cssSelector": ".cmp-extended-text:has(h1) table tr:has(> td:nth-child(2)) > td:nth-child(2)",
+              "returnValue": "text",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {
+          "trimValues": true,
+          "cleanUpText": false
+        }
+      }
+    },
+    {
+      "id": "validate-product",
+      "name": "Validate Product",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const eligibility = $('Extract Eligibility').first().json;\nconst rates = $('Extract Rates').first().json;\nconst types = $('Extract Types').first().json;\nconst eligibilityURL = 'https://www.hdfc.bank.in/personal-loan/eligibility-criteria';\nconst ratesURL = 'https://www.hdfc.bank.in/personal-loan/interest-rates-and-charges';\nconst typesURL = 'https://www.hdfc.bank.in/personal-loan/types-of-personal-loan';\nconst clean = value => String(value ?? '').replace(/\\s+/g, ' ').trim();\nconst fail = label => { throw new Error(`HDFC extraction failed: missing or ambiguous ${label}`); };\nfunction unique(items, pattern, label) {\n  if (!Array.isArray(items)) fail(label);\n  const matches = items.map(clean).map(text => text.match(pattern)).filter(Boolean);\n  if (matches.length !== 1) fail(label);\n  return matches[0];\n}\nif (clean(eligibility.title) !== 'Personal Loan Eligibility Criteria' || eligibility.items?.length !== 4) fail('eligibility section');\nif (clean(types.title) !== 'For Salaried' || types.items?.length !== 8) fail('salaried types section');\nconst employer = unique(eligibility.items, /^Employees working in private limited companies and public sector undertakings, which include central, state, and local government bodies$/, 'employer categories');\nconst age = unique(eligibility.items, /^Individuals aged (\\d+) to (\\d+) years$/, 'age');\nconst experience = unique(eligibility.items, /^People who have been employed for at least (\\d+) years, with at least (\\d+) year at their current job$/, 'employment tenure');\nconst primaryIncome = unique(eligibility.items, /^Those with a minimum net monthly income of \u20b9([\\d,]+)\\.$/, 'primary income');\nconst nationality = unique(types.items, /^Nationality:\\s*Indian$/, 'nationality');\nconst typesAge = unique(types.items, /^Age:\\s*Minimum (\\d+) years to maximum (\\d+) years of age$/, 'types age');\nconst typesExperience = unique(types.items, /^Employment:\\s*Minimum (\\d+) years of service with at least (\\d+) year with the current employer\\.$/, 'types employment tenure');\nunique(types.items, /^Employees of private limited companies and public sector undertakings like central, state, and local bodies\\.$/, 'types employer categories');\nconst customerIncome = unique(types.items, /^For HDFC Bank customers, minimum net income per month:\\s*\u20b9([\\d,]+)$/, 'customer income');\nconst nonCustomerIncome = unique(types.items, /^For non-HDFC Bank customers, minimum net income per month:\\s*\u20b9([\\d,]+)$/, 'non-customer income');\nif (!Array.isArray(rates.labels) || rates.labels.length !== rates.values?.length) fail('rate table');\nconst indexes = rates.labels.map((label, index) => clean(label) === 'Rack Interest Rate' ? index : -1).filter(index => index >= 0);\nif (indexes.length !== 1) fail('rack interest row');\nconst rateText = clean(rates.values[indexes[0]]);\nconst rate = rateText.match(/^Salaried:\\s*(\\d+(?:\\.\\d{1,2})?)%\\s*-\\s*(\\d+(?:\\.\\d{1,2})?)%$/) || fail('salaried rack rate range');\nconst minAge = Number(age[1]), maxAge = Number(age[2]);\nconst years = Number(experience[1]), currentYears = Number(experience[2]);\nconst minRate = Math.round(Number(rate[1]) * 100), maxRate = Math.round(Number(rate[2]) * 100);\nif (minAge < 1 || maxAge > 120 || minAge > maxAge || years < currentYears || currentYears < 0 || years > 80 || minRate <= 0 || maxRate > 10000 || minRate > maxRate || age[1] !== typesAge[1] || age[2] !== typesAge[2] || experience[1] !== typesExperience[1] || experience[2] !== typesExperience[2]) fail('numeric ranges or cross-page criteria');\nconst source = (url, excerpt) => ({url, excerpt});\nconst claim = (scope, match, url) => {\n  const value = Number(match[1].replaceAll(',', '')) * 100;\n  if (!Number.isSafeInteger(value) || value <= 0) fail('income amount');\n  return {scope, value, evidence: source(url, match[0])};\n};\nconst incomeConflict = {\n  status: 'unresolved', review_required: true,\n  reason: 'The eligibility page gives an unqualified minimum; the types page distinguishes customers and non-customers. No threshold is selected.',\n  claims: [claim('unqualified', primaryIncome, eligibilityURL), claim('HDFC Bank customers', customerIncome, typesURL), claim('non-HDFC Bank customers', nonCustomerIncome, typesURL)]\n};\nreturn [{json: {\n  product_id: 'hdfc-personal-loan-salaried', lender: 'HDFC Bank',\n  product_name: 'HDFC Bank Personal Loan (Salaried)', employment_scope: 'Salaried',\n  extractor_version: 'hdfc-v1', interest_min_bps: minRate, interest_max_bps: maxRate,\n  rules: [\n    {field: 'employment_status', operator: 'equals', value: 'Salaried', classification: 'mandatory', evidence: source(typesURL, clean(types.title))},\n    {field: 'nationality', operator: 'equals', value: 'Indian', classification: 'mandatory', evidence: source(typesURL, nationality[0])},\n    {field: 'age', operator: 'between', min: minAge, max: maxAge, unit: 'years', classification: 'mandatory', evidence: source(eligibilityURL, age[0])},\n    {field: 'employer_category', operator: 'in', values: ['Private limited company', 'Public sector undertaking'], classification: 'mandatory', evidence: source(eligibilityURL, employer[0])},\n    {field: 'work_experience_years', operator: 'at_least', value: years, classification: 'mandatory', evidence: source(eligibilityURL, experience[0])},\n    {field: 'current_employer_years', operator: 'at_least', value: currentYears, classification: 'mandatory', evidence: source(eligibilityURL, experience[0])},\n    {field: 'monthly_income_paise', operator: 'unspecified', value: null, basis: 'net_monthly_INR', classification: 'unknown', conflict: incomeConflict},\n    {field: 'credit_score', operator: 'unspecified', value: null, classification: 'unknown', reason: 'No numeric cutoff is stated in the inspected eligibility sections.'}\n  ],\n  evidence: {\n    eligibility: {url: eligibilityURL, items: eligibility.items.map(clean)},\n    interest: {url: ratesURL, excerpt: 'Rack Interest Rate: ' + rateText, basis: 'advertised_salaried_rack_interest_not_APR'},\n    types: {url: typesURL, heading: clean(types.title), items: types.items.map(clean)}\n  },\n  retrieved_at: new Date().toISOString()\n}}];\n"
+      }
+    },
+    {
+      "id": "fetch-types",
+      "name": "Fetch Types",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "url": "https://www.hdfc.bank.in/personal-loan/types-of-personal-loan",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "ClickpeAssignmentResearch/0.1"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "extract-types",
+      "name": "Extract Types",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "sourceData": "json",
+        "dataPropertyName": "data",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": ".cmp-teaser__description:has(.icon-salaried) .quick-eligibility_heading",
+              "returnValue": "text",
+              "returnArray": false
+            },
+            {
+              "key": "items",
+              "cssSelector": ".cmp-teaser__description:has(.icon-salaried) > ul > li",
+              "returnValue": "text",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {
+          "trimValues": true,
+          "cleanUpText": false
+        }
+      }
+    },
+    {
+      "id": "save-product",
+      "name": "Save Product",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH input AS (SELECT $1::jsonb AS p), version AS (\n SELECT p,md5((p - 'retrieved_at')::text) AS hash FROM input\n), product AS (\n INSERT INTO loan_products (product_id,lender,product_name,employment_scope,current_version_hash)\n SELECT p->>'product_id',p->>'lender',p->>'product_name',p->>'employment_scope',hash FROM version\n ON CONFLICT (product_id) DO UPDATE SET lender=EXCLUDED.lender,product_name=EXCLUDED.product_name,\n employment_scope=EXCLUDED.employment_scope,current_version_hash=EXCLUDED.current_version_hash,last_checked_at=now()\n RETURNING product_id,current_version_hash\n), saved_version AS (\n INSERT INTO product_rule_versions (product_id,version_hash,extractor_version,interest_min_bps,interest_max_bps,rules,evidence,retrieved_at)\n SELECT product.product_id,version.hash,p->>'extractor_version',(p->>'interest_min_bps')::integer,\n (p->>'interest_max_bps')::integer,p->'rules',p->'evidence',(p->>'retrieved_at')::timestamptz\n FROM version CROSS JOIN product\n ON CONFLICT (product_id,version_hash) DO NOTHING RETURNING version_hash\n) SELECT product_id,current_version_hash,(SELECT count(*)::integer FROM saved_version) AS versions_added FROM product;",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "clickpeAppPostgres",
+          "name": "Clickpe application PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Discovery": {
+      "main": [
+        [
+          {
+            "node": "Fetch Eligibility",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Eligibility": {
+      "main": [
+        [
+          {
+            "node": "Extract Eligibility",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Eligibility": {
+      "main": [
+        [
+          {
+            "node": "Fetch Rates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Rates": {
+      "main": [
+        [
+          {
+            "node": "Extract Rates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Rates": {
+      "main": [
+        [
+          {
+            "node": "Fetch Types",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Product": {
+      "main": [
+        [
+          {
+            "node": "Save Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Discovery": {
+      "main": [
+        [
+          {
+            "node": "Fetch Eligibility",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Types": {
+      "main": [
+        [
+          {
+            "node": "Extract Types",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Types": {
+      "main": [
+        [
+          {
+            "node": "Validate Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

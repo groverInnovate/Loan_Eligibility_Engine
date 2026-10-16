@@ -2,7 +2,7 @@
 
 Checked: 2026-10-16, Asia/Kolkata. Status: user confirmed HDFC Bank, ICICI Bank, and Bajaj Finance as the three sources. Extraction implementation and conflict resolution remain to be finalized.
 
-Implementation update, 2026-10-17: ICICI and Bajaj discovery now run in local n8n against live official pages. Repeated runs reuse one product/version per lender. Missing-section and last-good retention tests use n8n's actual HTML converter and archived excerpts. Bajaj extraction excludes AI summaries and preserves maturity/employment caveats. Robots rules were rechecked for ClickpeAssignmentResearch/0.1. AWS retrieval and HDFC extraction remain untested.
+Implementation update, 2026-10-17: ICICI, Bajaj, and HDFC discovery run in local n8n against live official pages. Repeated runs reuse one product/version per lender. Tests use n8n's HTML converter and archived excerpts for missing sections, last-good retention, and version history. HDFC preserves all three pages and unresolved income claims, including after changed-source refreshes. Robots rules allow ClickpeAssignmentResearch/0.1. AWS retrieval remains untested.
 
 ## Recommendation
 
@@ -48,7 +48,7 @@ CSV limitations: nationality, employer category, tenure, and whether income is n
 Source disagreement found during discovery: the official types-of-personal-loan page reports INR 25,000 net monthly income for HDFC customers and INR 50,000 for non-customers:
 https://www.hdfc.bank.in/personal-loan/types-of-personal-loan
 
-That variant was observed through web search page content, not separately browser/raw-HTTP tested. The inspected primary eligibility page says INR 25,000 without that distinction. Do not silently merge or select the easiest rule. Use an explicit primary-source policy, preserve the discrepancy, and review whether the pages address distinct offers/customer segments. Until resolved, a broad HDFC recommendation may need a relationship-condition caveat/review status.
+All three HDFC pages were rechecked by raw HTTP and the local n8n workflow on 2026-10-17. The inspected primary eligibility page says INR 25,000 without that distinction. Do not silently merge or select the easiest rule. Use an explicit primary-source policy, preserve the discrepancy, and review whether the pages address distinct offers/customer segments. Until resolved, a broad HDFC recommendation may need a relationship-condition caveat/review status.
 
 ## 2. ICICI Bank
 

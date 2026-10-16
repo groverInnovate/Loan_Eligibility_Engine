@@ -48,3 +48,20 @@ version tables and last-good behavior as ICICI; no new migration is needed.
 python3 scripts/run-discovery.py clickpeBajajDiscovery
 python3 scripts/test-discovery.py bajaj
 ```
+
+## HDFC discovery
+
+`Clickpe - HDFC Product Discovery` runs daily at 09:30 Asia/Kolkata. Eligibility,
+rates, and types pages must all validate before saving. Each version preserves
+all three source URLs/excerpts. Income stays unknown with an unresolved conflict:
+the unqualified minimum and both customer-specific claims are retained; no
+income threshold is selected. Missing sections retain the last good version.
+The existing schema/upsert is reused; no migration is needed.
+
+```sh
+python3 scripts/run-discovery.py clickpeHdfcDiscovery
+python3 scripts/test-discovery.py hdfc
+```
+
+Tests cover repeat delivery, missing sections/claims, changed-source history, and
+unresolved conflict preservation through PostgreSQL writes and repeated refreshes.
