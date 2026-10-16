@@ -61,6 +61,11 @@ func TestRelayPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := conn.Exec(ctx, `INSERT INTO loan_products VALUES ('relay-test','Test lender','Test product','Salaried','v1',now());
+		INSERT INTO product_rule_versions VALUES ('relay-test','v1','test-v1',1000,2000,'[]','{}',now())`); err != nil {
+		t.Fatal(err)
+	}
+
 	data, err := os.ReadFile("../../n8n/workflows/ingestion-receipt.json")
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +81,7 @@ func TestRelayPostgres(t *testing.T) {
 	}
 	var receiptSQL string
 	for _, node := range workflow.Nodes {
-		if node.Name == "Save Receipt" {
+		if node.Name == "Accept Matching Run" {
 			receiptSQL = node.Parameters.Query
 		}
 	}
@@ -98,7 +103,8 @@ func TestRelayPostgres(t *testing.T) {
 		}
 		var id, batch string
 		var accepted bool
-		if err := receiver.QueryRow(ctx, receiptSQL, event.EventID, event.BatchID).Scan(&id, &batch, &accepted); err != nil {
+		var runID *string
+		if err := receiver.QueryRow(ctx, receiptSQL, event.EventID, event.BatchID).Scan(&id, &batch, &accepted, &runID); err != nil {
 			t.Errorf("receipt SQL: %v", err)
 			http.Error(w, "database error", 500)
 			return

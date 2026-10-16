@@ -8,7 +8,10 @@
       "name": "Ingestion Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [0, 0],
+      "position": [
+        0,
+        0
+      ],
       "webhookId": "clickpe-ingestion-receipt",
       "parameters": {
         "httpMethod": "POST",
@@ -18,22 +21,33 @@
         "options": {}
       },
       "credentials": {
-        "httpHeaderAuth": { "id": "clickpeWebhookAuth", "name": "Clickpe ingestion webhook" }
+        "httpHeaderAuth": {
+          "id": "clickpeWebhookAuth",
+          "name": "Clickpe ingestion webhook"
+        }
       }
     },
     {
       "id": "save-receipt",
-      "name": "Save Receipt",
+      "name": "Accept Matching Run",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
-      "position": [280, 0],
+      "position": [
+        280,
+        0
+      ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH receipt AS (INSERT INTO ingestion_receipts (event_id,batch_id) SELECT e.event_id,e.batch_id FROM outbox_events e JOIN import_batches b USING (batch_id) WHERE e.event_id=$1 AND e.batch_id=$2 AND e.event_type='users.ingested' AND b.status='ingested' ON CONFLICT (event_id) DO UPDATE SET event_id=EXCLUDED.event_id RETURNING event_id) SELECT $1::text AS event_id,$2::text AS batch_id,EXISTS(SELECT 1 FROM receipt) AS accepted;",
-        "options": { "queryReplacement": "={{ [$json.body.event_id, $json.body.batch_id] }}" }
+        "query": "WITH acceptance AS MATERIALIZED (SELECT accept_matching_run($1,$2) AS run_id) SELECT $1::text AS event_id,$2::text AS batch_id,run_id IS NOT NULL AS accepted,run_id FROM acceptance;",
+        "options": {
+          "queryReplacement": "={{ [$json.body.event_id, $json.body.batch_id] }}"
+        }
       },
       "credentials": {
-        "postgres": { "id": "clickpeAppPostgres", "name": "Clickpe application PostgreSQL" }
+        "postgres": {
+          "id": "clickpeAppPostgres",
+          "name": "Clickpe application PostgreSQL"
+        }
       }
     },
     {
@@ -41,13 +55,43 @@
       "name": "Acknowledge Receipt",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
-      "position": [560, 0],
-      "parameters": { "respondWith": "firstIncomingItem", "options": { "responseCode": 200 } }
+      "position": [
+        560,
+        0
+      ],
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 200
+        }
+      }
     }
   ],
   "connections": {
-    "Ingestion Webhook": { "main": [[{ "node": "Save Receipt", "type": "main", "index": 0 }]] },
-    "Save Receipt": { "main": [[{ "node": "Acknowledge Receipt", "type": "main", "index": 0 }]] }
+    "Ingestion Webhook": {
+      "main": [
+        [
+          {
+            "node": "Accept Matching Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accept Matching Run": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
-  "settings": { "executionOrder": "v1" }
+  "settings": {
+    "executionOrder": "v1"
+  }
 }

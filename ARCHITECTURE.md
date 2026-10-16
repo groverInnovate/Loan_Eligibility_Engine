@@ -90,6 +90,8 @@ Daily schedule → fetch allowlisted HDFC/ICICI/Bajaj pages → extract labeled 
 
 ### Workflow B
 
+Implemented locally: the authenticated ingestion webhook atomically accepts one pending matching run per committed batch and snapshots current product-version references. Duplicate delivery reuses that snapshot; invalid batches are declined, and no products defers acceptance for retry. Matching evaluation and processing recovery remain pending.
+
 Webhook → durable run claim → snapshot available product/rule versions and stable user input versions → keyset page users → SQL definite-failure pruning → n8n conditional/preference/unknown evaluation → optional cached semantic interpretation → deterministic result classification → bulk writes/checkpoints. Mark complete only after all pages. Persist notification-dispatch intent with completion, then invoke C as the fast path; recovery replays intent if invocation is lost.
 
 Use confirmed sample assumptions: Indian nationality and net monthly income. Missing tenure, relationship, and requested loan term remain unknown. Distinguish conditional candidates from checked-rule passes, and preserve reasons/source versions. Rule conflicts do not become invented facts.
@@ -113,7 +115,7 @@ SES acceptance, delivery, and inbox receipt are separate observations. Preserve 
 | import_users (implemented locally) | Batch-scoped profile snapshots, keyed by batch_id/user_id |
 | loan_sources / crawl_runs | URLs, retrieval attempts, failures, freshness |
 | loan_products / product_rule_versions | Product identity, typed conditional rules, evidence/version |
-| matching_runs / run_products | Snapshot identity, claim/recovery state, checkpoints, metrics |
+| matching_runs / run_products | Implemented: pending run identity and frozen product-version references; processing claims/checkpoints/metrics deferred |
 | match_evaluations / matches | Per-run explanation versus stable logical user/product candidate |
 | interpretation_cache | Versioned reusable semantic interpretations |
 | outbox_events | Durable infrastructure/workflow dispatch intent |

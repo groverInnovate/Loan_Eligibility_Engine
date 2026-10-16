@@ -12,7 +12,14 @@ migrations evolve the application tables on an existing installation.
   primary key and a foreign key to its batch. It does not make emails unique.
 
 `002_ingestion_outbox.sql` adds one pending `users.ingested` event per successful
-batch, including existing imports. Sending these events to n8n is still pending.
+batch, including existing imports. Migration 003 supports the local n8n relay
+and receipts; 004 stores discovered products and immutable rule versions.
+
+`005_matching_runs.sql` adds one pending matching run per batch and product-version
+references in `run_products`. `accept_matching_run()` checks the committed batch
+and event, serializes duplicate deliveries, and atomically saves the receipt,
+run, and snapshot. Any write failure rolls them back together. No products means
+acceptance is deferred; duplicate deliveries keep the existing snapshot.
 
 Run from the project root:
 
