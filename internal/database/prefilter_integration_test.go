@@ -333,6 +333,7 @@ func TestPrefilterPostgres(t *testing.T) {
 			`{"field":"credit_score","operator":"between","min":650,"max":700,"classification":"mandatory"}`,
 			`{"field":"credit_score","operator":"equals","value":700,"classification":"mandatory"}`,
 			`{"field":"credit_score","operator":"at_most","value":699,"classification":"mandatory"}`,
+			`{"field":"credit_score","operator":"at_least","value":900,"classification":"mandatory","unit":"unrecognized"}`,
 		}
 		for i, rule := range cases {
 			product(fmt.Sprintf("edge-%02d", i), "["+rule+"]")
@@ -377,6 +378,9 @@ func referenceSurvives(user filterUser, rules []map[string]any) bool {
 			}
 			actual = float64(user.Age)
 		case "credit_score":
+			if unit, present := r["unit"]; present && unit != nil {
+				continue
+			}
 			actual = float64(user.Score)
 		default:
 			continue

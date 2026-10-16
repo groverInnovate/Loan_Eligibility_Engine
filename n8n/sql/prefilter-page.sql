@@ -21,6 +21,7 @@ WITH run AS MATERIALIZED (
       AND r->>'field' IN ('age','credit_score','employment_status')
       AND NOT (r ?| ARRAY['condition','conflict','required_inputs','unresolved_mapping','basis'])
       AND (r->>'field'<>'age' OR COALESCE(r->>'unit','years')='years')
+      AND (r->>'field'<>'credit_score' OR r->>'unit' IS NULL)
 ), candidates AS MATERIALIZED (
     SELECT u.*,p.product_id,p.version_hash
     FROM page u CROSS JOIN products p

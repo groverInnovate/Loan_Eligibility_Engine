@@ -19,7 +19,7 @@ First inspect the current repository state, summarize what is confirmed versus s
 
 ## Status at handoff
 
-- Latest (2026-10-17): paged SQL pre-filter implemented in `n8n/sql/prefilter-page.sql` and authenticated `Clickpe - SQL Pre-filter Page`. Input: run_id, optional after_user_id/page_size (default 250, max 1000). Uses batch-scoped users and frozen rule versions; only supported mandatory failures prune. Unknowns/conflicts survive; empty-survivor pages still advance. Go tests cover boundaries, isolation, snapshots, pagination, and reference equivalence; vet passes. No migration/dependency or final match writes. Automatic batch processing, evaluator, processing claims/recovery, freshness, and LLM remain pending. See n8n/README.md; commit/push each microtask and stop for review.
+- Latest (2026-10-17): `Evaluate Eligibility` Code node added after SQL in the existing page workflow. Source `n8n/evaluate-eligibility.js`; tests `python3 scripts/test-eligibility.py`. Results preserve unknowns/conflicts, keep preferences separate, and include explanations and frozen versions. Optional use_demo_assumptions defaults false and records provenance when enabled for the supplied dataset. Tests cover bank rules, missing facts, boundaries, determinism, empty pages, and SQL consistency (528 synthetic pairs); Go tests/vet pass. No new migration/dependency or match persistence. Automatic batch processing, claims/recovery, result persistence, freshness, and LLM remain pending. See n8n/README.md; commit/push each microtask and stop for review.
 
 - Latest completed microtask: local transactional PostgreSQL persistence in
   `internal/ingestion/import.go`, migration 001 in `internal/database/`, and

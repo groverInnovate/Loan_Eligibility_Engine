@@ -98,10 +98,36 @@ An unknown run returns `run_found: false` with empty results.
 
 Only unconditional mandatory age/credit bounds and explicit salaried-only
 requirements prune pairs. Conditional/preferred rules, conflicts, missing facts,
-and unsupported rules survive for later evaluation. This is read-only candidate
-selection; it does not auto-process batches or write final matches. Existing
+and unsupported rules survive for later evaluation. An evaluator Code node then
+classifies each survivor with rule-level reasons. This is read-only page
+evaluation; it does not auto-process batches or write final matches. Existing
 indexes support the batch/version lookups; no migration or dependency was added.
 
 SQL source: `n8n/sql/prefilter-page.sql` (mirrored in the workflow export). Tests
 check boundaries, batch isolation, snapshots, empty-survivor pages, page sizes,
 and equivalence with a direct reference evaluator using labeled synthetic data.
+
+## Deterministic eligibility evaluator
+
+`Evaluate Eligibility` runs after SQL selection in the same page workflow. Results
+include `failed`, `conditional_candidate`, or `checked_rules_passed`, passed
+checks, failure reasons, outstanding requirements, preferences, and frozen version
+IDs. Preferences never reject a candidate. Missing facts, unsupported rules,
+conditional applicability, and source conflicts remain unknown; HDFC's income
+claims stay unresolved. Maturity age requires an explicitly supplied loan term.
+Neither candidate status implies lender approval. Pagination metadata is retained.
+
+The request's optional `use_demo_assumptions` boolean defaults to false. Set it
+to true only for the supplied demo dataset to assume Indian nationality and net
+monthly INR income. Applied assumptions carry provenance in the relevant checks;
+explicit facts are not overwritten. The current CSV still lacks tenure, employer
+category, bank relationship, and requested loan term.
+
+```sh
+python3 scripts/test-eligibility.py
+```
+
+Tests use archived rules from all three banks and isolated PostgreSQL tables.
+They check boundaries, missing facts, preferences, conflicts, assumptions, repeat
+determinism, empty pages, and absence of false SQL exclusions across synthetic
+profiles. No migration, dependency, LLM call, or match persistence was added.
