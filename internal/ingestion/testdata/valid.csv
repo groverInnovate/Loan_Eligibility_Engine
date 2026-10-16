@@ -1,0 +1,3 @@
+user_id,name,email,monthly_income,credit_score,employment_status,age
+user-1,"Riya, Sharma",demo@example.com,25000.50,700,Salaried,25
+user-2,Dev Kumar,demo@example.com,0,650,Business,40

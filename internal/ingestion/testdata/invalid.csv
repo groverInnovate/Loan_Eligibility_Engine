@@ -1,0 +1,3 @@
+user_id,name,email,monthly_income,credit_score,employment_status,age
+user-1,Demo User,demo@example.com,25000,700,Salaried,25
+user-2,Demo User,demo@example.com,25000,700,Salaried,invalid

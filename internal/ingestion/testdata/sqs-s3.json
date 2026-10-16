@@ -1,0 +1,9 @@
+{
+  "Records": [
+    {
+      "messageId": "local-message-001",
+      "eventSource": "aws:sqs",
+      "body": "{\"Records\":[{\"eventVersion\":\"2.1\",\"eventSource\":\"aws:s3\",\"eventName\":\"ObjectCreated:Put\",\"s3\":{\"bucket\":{\"name\":\"demo-bucket\"},\"object\":{\"key\":\"incoming%2Flocal-event-001%2Fusers.csv\"}}}]}"
+    }
+  ]
+}
