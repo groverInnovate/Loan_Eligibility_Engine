@@ -145,3 +145,7 @@ See PROJECT_DECISIONS.md for the recorded microtask results. Initial startup exp
 a bind-mounted shell-script execution permission issue; initialization was changed
 to a SQL-only hook and verified again against fresh project volumes. The original
 n8n volume was never deleted or migrated.
+
+## Upload UI
+
+Run `python3 scripts/local-go.py run ./cmd/clickpe serve`, then open http://127.0.0.1:8080. Keep the relay and n8n running. Uploads are capped at 16 MiB, saved under ignored `tmp/uploads`, and processed asynchronously. The demo assumptions checkbox is explicit and frozen for its matching run. This is the local storage adapter; cloud uploads will go directly to S3.

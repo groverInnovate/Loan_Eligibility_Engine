@@ -61,7 +61,7 @@ func TestImportPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		var n int
-		if err := conn.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 10 {
+		if err := conn.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 11 {
 			t.Fatalf("migrations=%d error=%v", n, err)
 		}
 	})
@@ -176,15 +176,29 @@ func TestImportPostgres(t *testing.T) {
 		assertBatch(t, ctx, conn, id, "failed", 0, 0, 0)
 	})
 
-	t.Run("processing batch is not reclaimed", func(t *testing.T) {
+	t.Run("active batches are fenced and abandoned processing resumes", func(t *testing.T) {
 		id := rand.Text()
 		if _, err := conn.Exec(ctx, `INSERT INTO import_batches (batch_id) VALUES ($1)`, id); err != nil {
 			t.Fatal(err)
 		}
-		_, err := Import(ctx, conn, id, failingReader{})
-		if !errors.Is(err, ErrBatchInProgress) {
-			t.Fatalf("expected in-progress error: %v", err)
+		other, err := pgx.ConnectConfig(ctx, cfg.Copy())
+		if err != nil {
+			t.Fatal(err)
 		}
+		defer other.Close(context.Background())
+		if _, err := other.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1,0))`, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Import(ctx, conn, id, failingReader{}); !errors.Is(err, ErrBatchInProgress) {
+			t.Fatalf("expected active batch protection: %v", err)
+		}
+		if _, err := other.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Import(ctx, conn, id, strings.NewReader(profileCSV(2))); err != nil {
+			t.Fatal(err)
+		}
+		assertBatch(t, ctx, conn, id, "ingested", 2, 2, 2)
 	})
 
 	t.Run("concurrent deliveries do not duplicate profiles", func(t *testing.T) {

@@ -29,6 +29,18 @@ func Import(ctx context.Context, conn *pgx.Conn, batchID string, input io.Reader
 	if strings.TrimSpace(batchID) == "" {
 		return result, errors.New("batch ID is required")
 	}
+	var locked bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1,0))`, batchID).Scan(&locked); err != nil {
+		return result, err
+	}
+	if !locked {
+		return result, ErrBatchInProgress
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(cleanup, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, batchID)
+	}()
 	tag, err := conn.Exec(ctx, `INSERT INTO import_batches (batch_id) VALUES ($1)
 		ON CONFLICT (batch_id) DO NOTHING`, batchID)
 	if err != nil {
@@ -51,8 +63,16 @@ func Import(ctx context.Context, conn *pgx.Conn, batchID string, input io.Reader
 				return result, errors.New(*summary)
 			}
 			return result, errors.New("batch previously failed; inspect its error summary")
+		case "processing":
+			var inconsistent bool
+			if err := conn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_users WHERE batch_id=$1) OR EXISTS(SELECT 1 FROM outbox_events WHERE batch_id=$1)`, batchID).Scan(&inconsistent); err != nil {
+				return result, err
+			}
+			if inconsistent {
+				return result, errors.New("abandoned batch has inconsistent committed data; inspect it")
+			}
 		default:
-			return result, ErrBatchInProgress
+			return result, errors.New("unsupported import state")
 		}
 	}
 	tx, err := conn.Begin(ctx)

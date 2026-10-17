@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"clickpe/internal/app"
 	"clickpe/internal/database"
 	"clickpe/internal/ingestion"
 	"clickpe/internal/relay"
@@ -25,12 +26,12 @@ func main() {
 }
 
 func run() error {
-	usage := "usage: clickpe migrate | import <batch-id> <csv-path> | handle-event <event.json> <object-dir> | relay | relay-once"
+	usage := "usage: clickpe serve | migrate | import <batch-id> <csv-path> | handle-event <event.json> <object-dir> | relay | relay-once"
 	if len(os.Args) < 2 {
 		return fmt.Errorf("%s", usage)
 	}
 	switch os.Args[1] {
-	case "migrate", "relay", "relay-once":
+	case "serve", "migrate", "relay", "relay-once":
 		if len(os.Args) != 2 {
 			return fmt.Errorf("%s", usage)
 		}
@@ -43,6 +44,20 @@ func run() error {
 	}
 	if os.Getenv("DATABASE_URL") == "" {
 		return fmt.Errorf("set DATABASE_URL for the application database")
+	}
+	if os.Args[1] == "serve" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		root := os.Getenv("UPLOAD_DIR")
+		if root == "" {
+			root = "tmp/uploads"
+		}
+		address := os.Getenv("APP_ADDR")
+		if address == "" {
+			address = "127.0.0.1:8080"
+		}
+		fmt.Println("Upload UI/API listening at http://" + address)
+		return app.Run(ctx, os.Getenv("DATABASE_URL"), root, address)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	if os.Args[1] == "relay" {
