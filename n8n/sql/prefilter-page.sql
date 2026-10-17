@@ -13,14 +13,21 @@ WITH run AS MATERIALIZED (
     FROM run_products rp JOIN product_rule_versions v USING (product_id,version_hash) JOIN run r USING (run_id)
     WHERE rp.run_id=$1
 ), hard_rules AS MATERIALIZED (
-    SELECT p.product_id,r->>'field' AS field,r->>'operator' AS operator,r->>'value' AS text_value,
+    SELECT p.product_id,CASE WHEN r->>'field'='age_at_maturity' THEN 'age' ELSE r->>'field' END AS field,r->>'operator' AS operator,r->>'value' AS text_value,
         CASE WHEN jsonb_typeof(r->'value')='number' THEN (r->>'value')::numeric END AS value,
         CASE WHEN jsonb_typeof(r->'min')='number' THEN (r->>'min')::numeric END AS min,
         CASE WHEN jsonb_typeof(r->'max')='number' THEN (r->>'max')::numeric END AS max
     FROM products p CROSS JOIN LATERAL jsonb_array_elements(p.rules) r
     WHERE r->>'classification'='mandatory'
-      AND r->>'field' IN ('age','credit_score','employment_status')
-      AND NOT (r ?| ARRAY['condition','conflict','required_inputs','unresolved_mapping','basis'])
+      AND NOT (r ?| ARRAY['condition','conflict','unresolved_mapping'])
+      AND ((r->>'field' IN ('age','credit_score','employment_status')
+            AND NOT (r ?| ARRAY['required_inputs','basis']))
+        OR (r->>'field'='age_at_maturity' AND r->>'operator'='at_most'
+            AND r->>'basis'='end_of_loan_tenure' AND jsonb_typeof(r->'value')='number'
+            AND COALESCE(r->>'unit','years')='years'
+            AND (NOT (r ? 'required_inputs') OR CASE WHEN jsonb_typeof(r->'required_inputs')='array'
+                 THEN (r->'required_inputs') <@ '["age","requested_tenure_months"]'::jsonb ELSE false END)
+            AND EXISTS(SELECT 1 FROM run WHERE evaluator_version IS NULL OR evaluator_version='deterministic-v4')))
       AND (r->>'field'<>'age' OR COALESCE(r->>'unit','years')='years')
       AND (r->>'field'<>'credit_score' OR r->>'unit' IS NULL)
 ), candidates AS MATERIALIZED (
@@ -40,7 +47,7 @@ WITH run AS MATERIALIZED (
         END END IS TRUE
     )
 )
-SELECT COALESCE((SELECT evaluator_version FROM run),'deterministic-v3') AS evaluator_version,
+SELECT COALESCE((SELECT evaluator_version FROM run),'deterministic-v4') AS evaluator_version,
     $1::text AS run_id,EXISTS(SELECT 1 FROM run) AS run_found,
     (SELECT max(user_id) FROM page) AS next_cursor,
     (SELECT count(*)>$3::integer FROM fetched) AS has_more,

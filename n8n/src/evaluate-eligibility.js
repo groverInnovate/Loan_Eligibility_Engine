@@ -89,6 +89,8 @@ function evaluatePage(page, options) {
   const evaluated = evaluateLegacy(page, options);
   // Resume existing runs with their original evaluator and retry payloads.
   if (page.evaluator_version === 'deterministic-v1') return evaluated;
+  const current = !page.evaluator_version || page.evaluator_version === 'deterministic-v4';
+  const candidates = new Map(page.candidates.map(user => [JSON.stringify([user.user_id,user.product_id,user.version_hash]),user]));
   const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
   for (const evaluation of evaluated.evaluations) {
     const product = page.products.find(p => p.product_id === evaluation.product_id && p.version_hash === evaluation.version_hash);
@@ -97,6 +99,17 @@ function evaluatePage(page, options) {
     const checks = [...evaluation.passed_checks, ...evaluation.failure_reasons, ...evaluation.outstanding_requirements, ...evaluation.preferences];
     for (const check of checks) {
       const rule = product.rules?.[check.rule_index];
+      const candidate = candidates.get(JSON.stringify([evaluation.user_id,evaluation.product_id,evaluation.version_hash]));
+      if (current && rule?.classification === 'mandatory' && rule.field === 'age_at_maturity' && rule.operator === 'at_most' &&
+          rule.basis === 'end_of_loan_tenure' && (rule.unit == null || rule.unit === 'years') &&
+          !['condition','conflict','unresolved_mapping'].some(key => key in rule) &&
+          (!('required_inputs' in rule) || (Array.isArray(rule.required_inputs) && rule.required_inputs.every(key => ['age','requested_tenure_months'].includes(key)))) &&
+          typeof rule.value === 'number' && Number.isFinite(rule.value) &&
+          typeof candidate?.age === 'number' && candidate.age >= 1 && candidate.age <= 120 && candidate.age > rule.value) {
+        check.outcome = 'fail';
+        check.reason = 'Current age already exceeds the maximum age at loan maturity';
+        delete check.missing_fields;
+      }
       if (page.evaluator_version !== 'deterministic-v2') {
         for (const assumption of check.assumptions ?? []) assumption.provenance = 'Configured dataset assumption: Indian nationality and net monthly INR income';
       }
@@ -118,7 +131,8 @@ function evaluatePage(page, options) {
       }
     }
     evaluation.unpublished_criteria = evaluation.outstanding_requirements.filter(check => check.outcome === 'not_published');
-    evaluation.outstanding_requirements = evaluation.outstanding_requirements.filter(check => check.outcome !== 'not_published');
+    if (current) evaluation.failure_reasons = checks.filter(check => check.classification !== 'preferred' && check.outcome === 'fail');
+    evaluation.outstanding_requirements = evaluation.outstanding_requirements.filter(check => check.outcome === 'unknown');
     evaluation.missing_facts = evaluation.outstanding_requirements.filter(check => check.issue_type === 'missing_fact');
     evaluation.source_issues = evaluation.outstanding_requirements.filter(check => check.issue_type !== 'missing_fact');
     if (!evaluation.passed_checks.length && !evaluation.failure_reasons.length && !evaluation.outstanding_requirements.length) {
@@ -129,7 +143,7 @@ function evaluatePage(page, options) {
     evaluation.known_criteria_passed = evaluation.passed_checks.length > 0 && evaluation.failure_reasons.length === 0;
     evaluation.status = evaluation.failure_reasons.length ? 'failed' : evaluation.outstanding_requirements.length ? 'conditional_candidate' : 'checked_rules_passed';
   }
-  evaluated.evaluator_version = page.evaluator_version === 'deterministic-v2' ? 'deterministic-v2' : 'deterministic-v3';
+  evaluated.evaluator_version = current ? 'deterministic-v4' : page.evaluator_version;
   evaluated.evaluation_counts = {failed:0,conditional_candidate:0,checked_rules_passed:0};
   for (const evaluation of evaluated.evaluations) evaluated.evaluation_counts[evaluation.status]++;
   return evaluated;

@@ -12,7 +12,10 @@ const jobs = page.people.map(person => {
    const category=r.conflict?'Source conflict':r.issue_type==='missing_fact'||r.missing_fields?.length?'Missing applicant fact':'Source condition';
    return `${category} — ${labels[r.field] ?? r.field}: ${r.reason}${r.interpretation ? ' Source interpretation: '+r.interpretation.explanation : ''}`;
   });
-  const passed=match.evaluation.passed_checks.map(r=>labels[r.field] ?? r.field);
+  const passed=match.evaluation.passed_checks.map(r=>{
+   const assumptions=(r.assumptions ?? []).map(a=>a.field==='nationality'?'Indian nationality':a.field==='income_basis'?'net monthly INR income':a.field);
+   return `${labels[r.field] ?? r.field}${assumptions.length ? ' (assumed '+assumptions.join(', ')+')' : ''}`;
+  });
   const url=safeURL(match.url);
   lines.push('',match.product_name,state,rate,`Checks passed: ${passed.join(', ') || 'None verified'}`,...outstanding,...(url?[url]:[]));
   html+=`<h3>${escape(match.product_name)}</h3><p>${escape(state)}<br>${escape(rate)}</p><p>Checks passed: ${escape(passed.join(', ') || 'None verified')}</p>`;

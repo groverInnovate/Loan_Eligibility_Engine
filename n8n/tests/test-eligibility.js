@@ -32,6 +32,15 @@ assert.equal(status([numericRule('work_experience_years', 'at_least', 2)]), 'con
 assert.equal(status([numericRule('work_experience_years', 'at_least', 2)], {work_experience_years:2}), 'checked_rules_passed');
 assert.equal(status([numericRule('work_experience_years', 'at_least', 2)], {work_experience_years:1}), 'failed');
 const maturity = numericRule('age_at_maturity', 'at_most', 80, {basis:'end_of_loan_tenure', unit:'years', required_inputs:['age','requested_tenure_months']});
+assert.equal(status([maturity], {age:81}), 'failed');
+assert.equal(status([maturity], {age:80}), 'conditional_candidate');
+assert.equal(status([{...maturity,unit:'months'}], {age:81}), 'conditional_candidate');
+assert.equal(status([{...maturity,required_inputs:['unknown']}], {age:81}), 'conditional_candidate');
+for (const version of ['deterministic-v1','deterministic-v2','deterministic-v3']) {
+  const old = evaluate({evaluator_version:version,candidates:[{...user,age:81,product_id:'test',version_hash:'v1'}],products:[{product_id:'test',version_hash:'v1',rules:[maturity]}]});
+  assert.equal(old.evaluator_version,version);
+  assert.equal(old.evaluations[0].status,'conditional_candidate');
+}
 assert.equal(status([maturity], {age:79}), 'conditional_candidate');
 assert.equal(status([maturity], {age:79, requested_tenure_months:12}), 'checked_rules_passed');
 assert.equal(status([maturity], {age:79, requested_tenure_months:13}), 'failed');
@@ -188,7 +197,7 @@ async function main() {
     const raw = {...first,candidates:users.flatMap(u => first.products.map(p => ({...u,product_id:p.product_id,version_hash:p.version_hash})))};
     for (const use_demo_assumptions of [false,true]) {
       const baseline = evaluate(raw, {use_demo_assumptions});
-      for (const size of [1,7,250]) {
+      for (const size of [1,7,250,1000]) {
         let cursor = null;
         const sqlPairs = new Map();
         do {
@@ -302,6 +311,7 @@ async function main() {
     const claim = async () => connection.any('SELECT * FROM claim_matching_page($1)',[workerRun]);
     const lease1 = (await claim())[0];
     assert.equal(lease1.after_user_id,null);
+    assert.equal(lease1.page_size,1000);
     assert.equal(lease1.use_demo_assumptions,true);
     assert.deepEqual(await claim(),[]);
     const workerPage = await evaluatedPage(workerRun,null,7,true);
@@ -414,6 +424,7 @@ async function main() {
     let preparedJobs=0;
     for(let i=0;i<5;i++) {
       const claimed=(await loadNotifications())[0];if(!claimed)break;
+      assert.ok(claimed.people.length<=250);
       const rendered=new Function('$json',prepNode('Render Digests').parameters.jsCode)(claimed)[0].json;
       if(rendered.jobs.length) {
         const bad=structuredClone(rendered.jobs);bad[0].payload.to='sample@example.com';
@@ -436,7 +447,10 @@ async function main() {
       {field:'work_experience_years',reason:'Required numeric fact is missing',issue_type:'missing_fact'},
       {field:'monthly_income_paise',reason:'Conflicting source claims',conflict:{status:'unresolved'},interpretation:{explanation:'Conflicting <claims> stay unresolved'}},
     ];
+    fakePage.people[0].matches[0].evaluation.passed_checks=[{field:'nationality',assumptions:[{field:'nationality',value:'Indian'}]},{field:'monthly_income_paise',assumptions:[{field:'income_basis',value:'net_monthly_INR'}]}];
     const categorizedMessage=new Function('$json',prepNode('Render Digests').parameters.jsCode)(fakePage)[0].json.jobs[0].payload;
+    assert.match(categorizedMessage.text,/Nationality \(assumed Indian nationality\)/);
+    assert.match(categorizedMessage.text,/Income requirement \(assumed net monthly INR income\)/);
     assert.match(categorizedMessage.text,/Missing applicant fact/);
     assert.match(categorizedMessage.text,/Source conflict/);
     assert.match(categorizedMessage.html,/Conflicting &lt;claims&gt; stay unresolved/);
