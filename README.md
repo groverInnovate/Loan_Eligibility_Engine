@@ -6,7 +6,7 @@ Built for the Clickpe engineering assignment with Go, PostgreSQL, self-hosted n8
 
 Go handles ingestion and infrastructure delivery; n8n keeps discovery, matching and notifications visible as workflows. PostgreSQL provides the transactions and SQL filtering that connect them.
 
-**[Open the deployed app](https://x3g7hy5znj.execute-api.ap-southeast-2.amazonaws.com/)** · **[Setup and deployment](docs/SETUP.md)** · **[n8n workflow exports](n8n/workflows/)**
+**[Open the deployed app](https://x3g7hy5znj.execute-api.ap-southeast-2.amazonaws.com/)** · **[Watch the demo](https://youtu.be/DEuZzmGG7eU)** · **[Setup and deployment](docs/SETUP.md)** · **[n8n workflow exports](n8n/workflows/)**
 
 ## How it works, and why
 
@@ -87,9 +87,3 @@ Use the [small synthetic CSV](internal/ingestion/testdata/valid.csv) or the [ass
 | [scripts/](scripts/) | Setup, workflow import, tests and Lambda builds |
 
 Setup, AWS deployment, n8n database/AWS credentials, SSH access and cleanup are covered in [docs/SETUP.md](docs/SETUP.md). Credentials and the supplied user dataset are excluded from Git.
-
-## Assignment links
-
-[Assignment brief](https://docs.google.com/document/d/1gmnu-jAi7ngxQK-iL3SkrdIcXPS72ypEgMHfVj8ShCM/edit) · [Repository](https://github.com/groverInnovate/Loan_Eligibility_Engine) · [Submission form](https://docs.google.com/forms/d/e/1FAIpQLSe1ET4U8rOcPM3VGJ8fT5HhigTO9fKuDlsB_wHtB5acWys9XQ/viewform)
-
-The 5–10 minute video walkthrough is pending. Before submission, it should show the n8n nodes, a complete live run and an email received in the test inbox. The brief also requires a private repository with `ujjwalkala-clickpe`, `HarshSrivastav-Dailype`, `ManishBiswal-clickpe` and `tushar-clickpe` invited as collaborators.
