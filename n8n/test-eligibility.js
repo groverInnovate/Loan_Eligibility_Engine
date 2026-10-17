@@ -344,6 +344,11 @@ async function main() {
     const safeHTML=new Function('$json',prepNode('Render Digests').parameters.jsCode)(fakePage)[0].json.jobs[0].payload.html;
     assert.ok(!safeHTML.includes('<img'));
     assert.ok(!safeHTML.includes('javascript:'));
+    fakePage.people[0].matches[0].url='https://www.icici.bank.in/personal-banking/loans/personal-loan/eligibility';
+    const renderWithoutURL=new Function('$json','URL',prepNode('Render Digests').parameters.jsCode);
+    assert.match(renderWithoutURL(fakePage,undefined)[0].json.jobs[0].payload.html,/Official product criteria/);
+    fakePage.people[0].matches[0].url='https://www.icici.bank.in.evil.example/loan';
+    assert.ok(!renderWithoutURL(fakePage,undefined)[0].json.jobs[0].payload.html.includes('href='));
     await assert.rejects(()=>connection.one('SELECT release_notifications(2)'),/not configured and enabled/);
     await connection.none('UPDATE notification_settings SET enabled=true');
     assert.equal((await connection.one('SELECT release_notifications(2) AS n')).n,2);

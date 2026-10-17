@@ -1,7 +1,7 @@
 const page = $json;
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels = {nationality:'Nationality',monthly_income_paise:'Income requirement',work_experience_years:'Total employment tenure',current_employer_years:'Current employer tenure',employer_category:'Employer category',age_at_maturity:'Age at loan maturity',employment_status:'Employment category',credit_score:'Credit score'};
-const safeURL = value => {try {const u=new URL(value);return u.protocol==='https:' && ['www.hdfc.bank.in','www.icici.bank.in','www.bajajfinserv.in'].includes(u.hostname) ? u.href : null;} catch {return null;}};
+const safeURL = value => typeof value === 'string' && /^https:\/\/(www\.hdfc\.bank\.in|www\.icici\.bank\.in|www\.bajajfinserv\.in)\/[^\s<>"'\\]*$/.test(value) ? value : null;
 const jobs = page.people.map(person => {
  const lines = [`Hello ${person.name},`,'',`Potential loan matches for profile ${person.user_id}:`];
  let html=`<p>Hello ${escape(person.name)},</p><p>Potential loan matches for profile ${escape(person.user_id)}:</p>`;
