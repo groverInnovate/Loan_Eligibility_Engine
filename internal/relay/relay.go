@@ -12,11 +12,23 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Event struct {
 	EventID string `json:"event_id"`
 	BatchID string `json:"batch_id"`
+}
+
+func DispatchPooled(ctx context.Context, pool *pgxpool.Pool, webhookURL, token string) (bool, error) {
+	acquireCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	conn, err := pool.Acquire(acquireCtx)
+	if err != nil {
+		return false, errors.New("relay database connection unavailable")
+	}
+	defer conn.Release()
+	return DispatchOnce(ctx, conn.Conn(), webhookURL, token)
 }
 
 // DispatchOnce claims at most one due event. true means an attempt was made.

@@ -16,6 +16,7 @@ import (
 	"clickpe/internal/ingestion"
 	"clickpe/internal/relay"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -65,22 +66,26 @@ func run() error {
 		ctx, cancel = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	}
 	defer cancel()
-	conn, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
-	// Connection errors may include credentials from a malformed DSN; do not print.
-	if err != nil {
-		return fmt.Errorf("database connection failed; check configuration and service health")
-	}
-	defer conn.Close(context.Background())
 	if os.Args[1] == "relay" || os.Args[1] == "relay-once" {
 		webhookURL, token := os.Getenv("RELAY_WEBHOOK_URL"), os.Getenv("RELAY_WEBHOOK_TOKEN")
 		if webhookURL == "" || token == "" {
 			return fmt.Errorf("set RELAY_WEBHOOK_URL and RELAY_WEBHOOK_TOKEN")
 		}
+		config, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))
+		if err != nil {
+			return fmt.Errorf("invalid database configuration")
+		}
+		config.MaxConns = 1
+		pool, err := pgxpool.NewWithConfig(ctx, config)
+		if err != nil {
+			return fmt.Errorf("database pool initialization failed")
+		}
+		defer pool.Close()
 		if os.Args[1] == "relay" {
 			fmt.Println("Outbox relay polling for pending events.")
 		}
 		for {
-			attempted, err := relay.DispatchOnce(ctx, conn, webhookURL, token)
+			attempted, err := relay.DispatchPooled(ctx, pool, webhookURL, token)
 			if os.Args[1] == "relay-once" {
 				fmt.Printf("attempted=%t\n", attempted)
 				return err
@@ -101,6 +106,11 @@ func run() error {
 			}
 		}
 	}
+	conn, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return fmt.Errorf("database connection failed; check configuration and service health")
+	}
+	defer conn.Close(context.Background())
 	if os.Args[1] == "migrate" {
 		if err := database.Migrate(ctx, conn); err != nil {
 			return fmt.Errorf("migration failed: %w", err)

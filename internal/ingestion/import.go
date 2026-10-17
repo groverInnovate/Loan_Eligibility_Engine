@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const insertBatchSize = 250
@@ -158,13 +159,20 @@ func insertProfiles(ctx context.Context, tx pgx.Tx, batchID string, profiles []P
 }
 
 func recordFailure(conn *pgx.Conn, batchID string, count int, cause error) error {
+	var validation *ValidationError
+	var databaseError *pgconn.PgError
+	terminal := errors.As(cause, &validation) || (errors.As(cause, &databaseError) &&
+		(strings.HasPrefix(databaseError.Code, "22") || strings.HasPrefix(databaseError.Code, "23")))
+	if !terminal {
+		// Infrastructure and reader failures can retry the unchanged batch.
+		return cause
+	}
 	// Failure recording can outlive request cancellation.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	summary := "Import failed during reading or persistence; inspect the application error."
 	var record *int
 	var field *string
-	var validation *ValidationError
 	if errors.As(cause, &validation) {
 		summary = validation.Error()
 		record = &validation.Record

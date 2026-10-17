@@ -305,7 +305,36 @@ func TestImportPostgres(t *testing.T) {
 		if !errors.Is(err, io.ErrUnexpectedEOF) {
 			t.Fatalf("expected input error: %v", err)
 		}
-		assertBatch(t, ctx, conn, result.BatchID, "failed", 0, 251, 0)
+		assertBatch(t, ctx, conn, result.BatchID, "processing", 0, 0, 0)
+		retried, err := Import(ctx, conn, result.BatchID, strings.NewReader(profileCSV(251)))
+		if err != nil || retried.AcceptedRows != 251 {
+			t.Fatalf("retry=%+v error=%v", retried, err)
+		}
+		assertBatch(t, ctx, conn, result.BatchID, "ingested", 251, 251, 251)
+	})
+
+	t.Run("transient database failure retries the same batch", func(t *testing.T) {
+		_, err := conn.Exec(ctx, `CREATE FUNCTION reject_transient() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'temporary failure' USING ERRCODE='40001'; END $$;
+		CREATE TRIGGER reject_transient BEFORE INSERT ON import_users FOR EACH ROW EXECUTE FUNCTION reject_transient()`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Exec(ctx, `DROP TRIGGER IF EXISTS reject_transient ON import_users; DROP FUNCTION IF EXISTS reject_transient()`)
+		result, err := Import(ctx, conn, rand.Text(), strings.NewReader(profileCSV(251)))
+		if err == nil {
+			t.Fatal("expected transient failure")
+		}
+		assertBatch(t, ctx, conn, result.BatchID, "processing", 0, 0, 0)
+		if _, err := conn.Exec(ctx, `DROP TRIGGER reject_transient ON import_users`); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if _, err := Import(ctx, conn, result.BatchID, strings.NewReader(profileCSV(251))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertBatch(t, ctx, conn, result.BatchID, "ingested", 251, 251, 251)
 	})
 
 	t.Run("sample 10000 profiles", func(t *testing.T) {
@@ -362,7 +391,7 @@ func assertBatch(t *testing.T, ctx context.Context, conn *pgx.Conn, id, wantStat
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status != wantStatus || accepted != wantAccepted || validated != wantValidated || users != wantUsers || !finished {
+	if status != wantStatus || accepted != wantAccepted || validated != wantValidated || users != wantUsers || finished != (wantStatus != "processing") {
 		t.Fatalf("status=%s accepted=%d validated=%d users=%d finished=%t", status, accepted, validated, users, finished)
 	}
 	var events, pending int

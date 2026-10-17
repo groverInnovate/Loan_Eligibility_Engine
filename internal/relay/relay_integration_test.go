@@ -16,6 +16,7 @@ import (
 	"clickpe/internal/database"
 	"clickpe/internal/ingestion"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestRelayPostgres(t *testing.T) {
@@ -133,6 +134,33 @@ func TestRelayPostgres(t *testing.T) {
 			t.Fatalf("delivered=%t receipts=%d attempts=%d error=%v", delivered, receipts, attempts, err)
 		}
 	}
+
+	t.Run("pool replaces disconnected connection", func(t *testing.T) {
+		poolConfig, err := pgxpool.ParseConfig(dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		poolConfig.ConnConfig.RuntimeParams["search_path"] = schema
+		poolConfig.MaxConns = 1
+		pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		stale, err := pool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := stale.Conn().Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		stale.Release()
+		id := newEvent(t)
+		if attempted, err := DispatchPooled(ctx, pool, server.URL, token); err != nil || !attempted {
+			t.Fatalf("reconnected delivery=%t error=%v", attempted, err)
+		}
+		assertReceipt(t, id, 1)
+	})
 
 	t.Run("delivery and duplicate acknowledgment", func(t *testing.T) {
 		id := newEvent(t)
