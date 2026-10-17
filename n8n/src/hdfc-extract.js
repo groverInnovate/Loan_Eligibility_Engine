@@ -47,7 +47,7 @@ const incomeConflict = {
 return [{json: {
   product_id: 'hdfc-personal-loan-salaried', lender: 'HDFC Bank',
   product_name: 'HDFC Bank Personal Loan (Salaried)', employment_scope: 'Salaried',
-  extractor_version: 'hdfc-v1', interest_min_bps: minRate, interest_max_bps: maxRate,
+  extractor_version: 'hdfc-v2', interest_min_bps: minRate, interest_max_bps: maxRate,
   rules: [
     {field: 'employment_status', operator: 'equals', value: 'Salaried', classification: 'mandatory', evidence: source(typesURL, clean(types.title))},
     {field: 'nationality', operator: 'equals', value: 'Indian', classification: 'mandatory', evidence: source(typesURL, nationality[0])},
@@ -56,7 +56,7 @@ return [{json: {
     {field: 'work_experience_years', operator: 'at_least', value: years, classification: 'mandatory', evidence: source(eligibilityURL, experience[0])},
     {field: 'current_employer_years', operator: 'at_least', value: currentYears, classification: 'mandatory', evidence: source(eligibilityURL, experience[0])},
     {field: 'monthly_income_paise', operator: 'unspecified', value: null, basis: 'net_monthly_INR', classification: 'unknown', conflict: incomeConflict},
-    {field: 'credit_score', operator: 'unspecified', value: null, classification: 'unknown', reason: 'No numeric cutoff is stated in the inspected eligibility sections.'}
+    {field: 'credit_score', operator: 'unspecified', value: null, classification: 'unknown', not_published: true, reason: 'No numeric cutoff is stated in the inspected eligibility sections.'}
   ],
   evidence: {
     eligibility: {url: eligibilityURL, items: eligibility.items.map(clean)},

@@ -8,10 +8,13 @@ const jobs = page.people.map(person => {
  for (const match of person.matches) {
   const state = match.status==='conditional_candidate' ? 'Conditional potential match' : 'Published checked requirements passed';
   const rate=`Advertised interest: ${(match.interest_min_bps/100).toFixed(2)}%–${(match.interest_max_bps/100).toFixed(2)}% per year`;
-  const outstanding=match.evaluation.outstanding_requirements.map(r=>`${labels[r.field] ?? r.field}: ${r.reason}`);
+  const outstanding=match.evaluation.outstanding_requirements.map(r=>{
+   const category=r.conflict?'Source conflict':r.issue_type==='missing_fact'||r.missing_fields?.length?'Missing applicant fact':'Source condition';
+   return `${category} — ${labels[r.field] ?? r.field}: ${r.reason}${r.interpretation ? ' Source interpretation: '+r.interpretation.explanation : ''}`;
+  });
   const passed=match.evaluation.passed_checks.map(r=>labels[r.field] ?? r.field);
   const url=safeURL(match.url);
-  lines.push('',match.product_name,state,rate,`Checks passed: ${passed.join(', ') || 'None verified'}`,...outstanding.map(r=>'Still required: '+r),...(url?[url]:[]));
+  lines.push('',match.product_name,state,rate,`Checks passed: ${passed.join(', ') || 'None verified'}`,...outstanding,...(url?[url]:[]));
   html+=`<h3>${escape(match.product_name)}</h3><p>${escape(state)}<br>${escape(rate)}</p><p>Checks passed: ${escape(passed.join(', ') || 'None verified')}</p>`;
   if(outstanding.length) html+='<ul>'+outstanding.map(r=>'<li>'+escape(r)+'</li>').join('')+'</ul>';
   if(url) html+=`<p><a href="${escape(url)}">Official product criteria</a></p>`;

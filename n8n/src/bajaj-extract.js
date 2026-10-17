@@ -39,7 +39,7 @@ return [{json: {
   lender: 'Bajaj Finance',
   product_name: 'Bajaj Finance Personal Loan',
   employment_scope: 'Salaried or Self-Employed; employer-category scope unresolved',
-  extractor_version: 'bajaj-v1',
+  extractor_version: 'bajaj-v2',
   interest_min_bps: minRate,
   interest_max_bps: maxRate,
   rules: [
@@ -49,7 +49,7 @@ return [{json: {
     {field: 'credit_score', operator: 'at_least', value: score, classification: 'mandatory', evidence: source('CIBIL Score: ' + creditText)},
     {field: 'employment_status', operator: 'in', values: ['Salaried', 'Self-Employed'], classification: 'conditional', condition: ambiguity, unresolved_mapping: ['Business'], evidence: source('Customer profile: ' + profile + '; Employed with: ' + employer)},
     {field: 'employer_category', operator: 'in', values: ['Public', 'Private', 'MNC'], classification: 'conditional', condition: ambiguity, evidence: source('Employed with: ' + employer)},
-    {field: 'monthly_income_paise', operator: 'unspecified', value: null, classification: 'unknown', reason: 'No universal income minimum is stated in the inspected eligibility table.', evidence: source(JSON.stringify(table))}
+    {field: 'monthly_income_paise', operator: 'unspecified', value: null, classification: 'unknown', not_published: true, reason: 'No universal income minimum is stated in the inspected eligibility table.', evidence: source(JSON.stringify(table))}
   ],
   evidence: {
     eligibility: {url: eligibilityURL, table, maturity_footnote: footnote[0], scope_ambiguity: ambiguity},

@@ -132,6 +132,23 @@ func TestUploadPipeline(t *testing.T) {
 	if progress["users_scanned"] != float64(1) || progress["pairs_considered"] != float64(1) {
 		t.Fatal("committed page progress not exposed")
 	}
+	evaluation := `{"known_criteria_passed":true,"passed_checks":[{"field":"age","outcome":"pass"}],"missing_facts":[{"field":"work_experience_years","issue_type":"missing_fact"}],"source_issues":[{"field":"monthly_income_paise","issue_type":"source_conflict","conflict":{"status":"unresolved"},"interpretation":{"explanation":"Published claims disagree","model":"openai/gpt-4.1-mini"}}],"outstanding_requirements":[],"preferences":[],"unpublished_criteria":[{"field":"credit_score"}]}`
+	if _, err = pool.Exec(ctx, `INSERT INTO match_evaluations(run_id,page_number,user_id,product_id,version_hash,evaluator_version,status,evaluation) VALUES('matching:' || $1,1,'u1','test','v1','deterministic-v2','conditional_candidate',$2::jsonb);
+`, id, evaluation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO matches(match_id,run_id,user_id,product_id,version_hash,status,evaluation) VALUES('test-match','matching:' || $1,'u1','test','v1','conditional_candidate',$2::jsonb)`, id, evaluation); err != nil {
+		t.Fatal(err)
+	}
+	_, results := call("GET", "/api/uploads/"+id, token, nil)
+	match := results["matches"].([]any)[0].(map[string]any)
+	if match["known_criteria_passed"] != true || len(match["missing_facts"].([]any)) != 1 || len(match["source_issues"].([]any)) != 1 || len(match["unpublished_criteria"].([]any)) != 1 || len(match["passed_checks"].([]any)) != 1 {
+		t.Fatal("matching result dimensions lost in status response")
+	}
+	issue := match["source_issues"].([]any)[0].(map[string]any)
+	if issue["interpretation"].(map[string]any)["explanation"] != "Published claims disagree" {
+		t.Fatal("cached interpretation not exposed with source issue")
+	}
 	badID, badToken, badURL := create(false)
 	if code, _ := call("PUT", badURL, badToken, strings.NewReader(csv+"u3,Bad,bad@example.com,30000,invalid,Salaried,30\n")); code != 202 {
 		t.Fatal("invalid file not queued")

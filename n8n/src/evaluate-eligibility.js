@@ -1,4 +1,4 @@
-function evaluatePage(page, options) {
+function evaluateLegacy(page, options) {
   const demo = options.use_demo_assumptions === true;
   const products = new Map(page.products.map(product => [JSON.stringify([product.product_id, product.version_hash]), product]));
   if (products.size !== page.products.length) throw new Error('Ambiguous product versions');
@@ -83,5 +83,52 @@ function evaluatePage(page, options) {
   const evaluation_counts = {failed: 0, conditional_candidate: 0, checked_rules_passed: 0};
   for (const evaluation of evaluations) evaluation_counts[evaluation.status]++;
   return {...page, evaluator_version: 'deterministic-v1', assumption_policy: demo ? 'supplied_demo_dataset' : 'none', evaluations, evaluation_counts};
+}
+
+function evaluatePage(page, options) {
+  const evaluated = evaluateLegacy(page, options);
+  // Resume existing runs with their original evaluator and retry payloads.
+  if (page.evaluator_version === 'deterministic-v1') return evaluated;
+  const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+  for (const evaluation of evaluated.evaluations) {
+    const product = page.products.find(p => p.product_id === evaluation.product_id && p.version_hash === evaluation.version_hash);
+    const snapshot = product.interpretation;
+    const interpretations = snapshot?.result?.interpretations;
+    const checks = [...evaluation.passed_checks, ...evaluation.failure_reasons, ...evaluation.outstanding_requirements, ...evaluation.preferences];
+    for (const check of checks) {
+      const rule = product.rules?.[check.rule_index];
+      if (rule?.not_published === true && rule.classification === 'unknown' && rule.operator === 'unspecified' && rule.value === null && !['conflict','condition','unresolved_mapping'].some(key => key in rule)) {
+        check.outcome = 'not_published';
+        check.reason = rule.reason;
+      }
+      if (check.outcome === 'unknown') {
+        if (check.conflict?.reason) check.reason = check.conflict.reason;
+        check.issue_type = check.conflict ? 'source_conflict' : check.missing_fields?.length ? 'missing_fact' : 'source_condition';
+      }
+      if (Array.isArray(interpretations) && snapshot.model === 'openai/gpt-4.1-mini' && snapshot.prompt_version === 'source-v1' && snapshot.schema_version === 'interpretation-v1') {
+        const items = interpretations.filter(item => item && typeof item === 'object' && item.rule_index === check.rule_index);
+        const item = items[0];
+        const evidence = clean(JSON.stringify(rule?.evidence ?? rule?.conflict?.claims ?? product.evidence));
+        if (items.length === 1 && item.classification === check.classification && typeof item.explanation === 'string' && item.explanation.trim() && item.explanation.length <= 1500 && typeof item.evidence_excerpt === 'string' && clean(item.evidence_excerpt).length >= 8 && evidence.includes(clean(item.evidence_excerpt)) && typeof item.unresolved === 'boolean' && (!(rule?.classification === 'conditional' || rule?.conflict) || item.unresolved)) {
+          check.interpretation = {explanation:item.explanation,evidence_excerpt:item.evidence_excerpt,unresolved:item.unresolved,model:snapshot.model,prompt_version:snapshot.prompt_version,schema_version:snapshot.schema_version};
+        }
+      }
+    }
+    evaluation.unpublished_criteria = evaluation.outstanding_requirements.filter(check => check.outcome === 'not_published');
+    evaluation.outstanding_requirements = evaluation.outstanding_requirements.filter(check => check.outcome !== 'not_published');
+    evaluation.missing_facts = evaluation.outstanding_requirements.filter(check => check.issue_type === 'missing_fact');
+    evaluation.source_issues = evaluation.outstanding_requirements.filter(check => check.issue_type !== 'missing_fact');
+    if (!evaluation.passed_checks.length && !evaluation.failure_reasons.length && !evaluation.outstanding_requirements.length) {
+      const issue = {field:'product_rules',outcome:'unknown',issue_type:'source_condition',reason:'No hard eligibility requirements established'};
+      evaluation.outstanding_requirements.push(issue);
+      evaluation.source_issues.push(issue);
+    }
+    evaluation.known_criteria_passed = evaluation.passed_checks.length > 0 && evaluation.failure_reasons.length === 0;
+    evaluation.status = evaluation.failure_reasons.length ? 'failed' : evaluation.outstanding_requirements.length ? 'conditional_candidate' : 'checked_rules_passed';
+  }
+  evaluated.evaluator_version = 'deterministic-v2';
+  evaluated.evaluation_counts = {failed:0,conditional_candidate:0,checked_rules_passed:0};
+  for (const evaluation of evaluated.evaluations) evaluated.evaluation_counts[evaluation.status]++;
+  return evaluated;
 }
 return [{json: evaluatePage($json, $('Validate Page').first().json)}];

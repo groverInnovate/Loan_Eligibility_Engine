@@ -72,6 +72,49 @@ const validate = body => new Function('$json', node('Validate Page').parameters.
 assert.equal(validate({run_id:'r'}).use_demo_assumptions, false);
 assert.throws(() => validate({run_id:'r',use_demo_assumptions:'true'}));
 
+const missingFact = single([numericRule('work_experience_years','at_least',2)]);
+assert.equal(missingFact.missing_facts.length,1);
+assert.equal(missingFact.source_issues.length,0);
+const unpublished = {field:'credit_score',operator:'unspecified',value:null,classification:'unknown',not_published:true,reason:'No numeric cutoff is published'};
+const disclosed = single([ageRange,unpublished]);
+assert.equal(disclosed.status,'checked_rules_passed');
+assert.equal(disclosed.unpublished_criteria.length,1);
+assert.equal(disclosed.outstanding_requirements.length,0);
+assert.equal(status([unpublished]),'conditional_candidate');
+assert.equal(status([{...unpublished,not_published:false}]),'conditional_candidate');
+assert.equal(status([{...unpublished,conflict:{status:'unresolved'}}]),'conditional_candidate');
+assert.equal(status([{...unpublished,conflict:null}]),'conditional_candidate');
+assert.equal(status([{...unpublished,condition:'Unresolved applicability'}]),'conditional_candidate');
+const sourceRule = {...income,classification:'conditional',condition:'Relationship dependent',evidence:{excerpt:'Minimum income depends on the bank relationship.'}};
+const snapshot = {model:'openai/gpt-4.1-mini',prompt_version:'source-v1',schema_version:'interpretation-v1',result:{interpretations:[{rule_index:1,classification:'conditional',explanation:'The bank relationship changes applicability.',evidence_excerpt:sourceRule.evidence.excerpt,unresolved:true}]}};
+const interpretedPage = {candidates:[{...user,product_id:'test',version_hash:'v1'}],products:[{product_id:'test',version_hash:'v1',rules:[ageRange,sourceRule,numericRule('work_experience_years','at_least',2)],interpretation:snapshot}]};
+const connected = evaluate(interpretedPage).evaluations[0];
+assert.equal(connected.known_criteria_passed,true);
+assert.equal(connected.missing_facts.length,1);
+assert.equal(connected.source_issues.length,1);
+assert.equal(connected.source_issues[0].interpretation.explanation,snapshot.result.interpretations[0].explanation);
+assert.equal(connected.status,'conditional_candidate');
+assert.deepEqual(evaluate(interpretedPage),evaluate(interpretedPage));
+for (const changed of [
+  {...snapshot.result.interpretations[0],classification:'mandatory'},
+  {...snapshot.result.interpretations[0],unresolved:false},
+  {...snapshot.result.interpretations[0],evidence_excerpt:'Invented evidence'},
+  {...snapshot.result.interpretations[0],rule_index:99},
+  {...snapshot.result.interpretations[0],evidence_excerpt:'        '},
+  null,
+]) {
+ const bad=structuredClone(interpretedPage);bad.products[0].interpretation.result.interpretations=[changed];
+ const result=evaluate(bad).evaluations[0];
+ assert.equal(result.source_issues[0].interpretation,undefined);
+ assert.equal(result.status,connected.status);
+}
+const conflicted=single([{...sourceRule,conflict:{status:'unresolved',claims:[]}}]);
+assert.equal(conflicted.source_issues[0].issue_type,'source_conflict');
+assert.equal(conflicted.missing_facts.length,0);
+const legacy=evaluate({...interpretedPage,evaluator_version:'deterministic-v1'});
+assert.equal(legacy.evaluator_version,'deterministic-v1');
+assert.equal(legacy.evaluations[0].missing_facts,undefined);
+
 const modules = '/usr/local/lib/node_modules/n8n/node_modules/.pnpm';
 const base = fs.readdirSync(modules).find(name => name.startsWith('n8n-nodes-base@'));
 const bundled = createRequire(path.join(modules, base, 'node_modules/n8n-nodes-base/package.json'));
@@ -313,6 +356,40 @@ async function main() {
       await connection.one(interpretationNode('Cache Interpretation').parameters.query,[checked.product_id,checked.version_hash,checked.model,checked.prompt_version,checked.schema_version,checked.claim_token,checked.status,JSON.stringify(checked.result),JSON.stringify(checked.usage),checked.error]);
     }
     assert.deepEqual(await claimInterpretation(),[]);
+    const snapshotRun=await createRun('interpretation-snapshot',['u036']);
+    const snapshotPage=await evaluatedPage(snapshotRun,null,250,true);
+    assert.equal(snapshotPage.products.filter(p=>p.interpretation).length,3);
+    assert.ok(snapshotPage.evaluations.some(e=>[...e.source_issues,...e.preferences].some(c=>c.interpretation)));
+    const hdfc=snapshotPage.evaluations.find(e=>e.product_id==='hdfc-personal-loan-salaried');
+    if(hdfc)assert.ok(hdfc.source_issues.some(c=>c.issue_type==='source_conflict'));
+    await persist(snapshotPage,null,250);
+    await connection.none("UPDATE interpretation_cache SET result=jsonb_set(result,'{interpretations,0,explanation}','\"A later cached explanation\"') WHERE status='validated'");
+    assert.deepEqual(await evaluatedPage(snapshotRun,null,250,true),snapshotPage);
+    assert.equal((await persist(await evaluatedPage(snapshotRun,null,250,true),null,250)).duplicate,true);
+    assert.equal((await connection.one("SELECT accept_matching_run('users.ingested:interpretation-snapshot','interpretation-snapshot') AS id")).id,snapshotRun);
+    const laterRun=await createRun('later-interpretation',['u036']);
+    const later=await evaluatedPage(laterRun,null,250,true);
+    assert.notDeepEqual(later.products,snapshotPage.products);
+    await connection.none("UPDATE interpretation_cache SET status='review_required' WHERE status='validated'");
+    const unavailableRun=await createRun('unavailable-interpretation',['u036']);
+    const unavailable=await evaluatedPage(unavailableRun,null,250,true);
+    assert.ok(unavailable.products.every(p=>!p.interpretation));
+    assert.deepEqual(unavailable.evaluations.map(e=>e.status),snapshotPage.evaluations.map(e=>e.status));
+    await connection.none("UPDATE interpretation_cache SET status='validated' WHERE status='review_required'");
+    await connection.none("ALTER TABLE run_products ADD CONSTRAINT test_snapshot_failure CHECK(run_id<>'matching:interpretation-rollback') NOT VALID");
+    try {
+      await assert.rejects(()=>createRun('interpretation-rollback',['u036']),/test_snapshot_failure/);
+      assert.equal((await connection.one("SELECT count(*)::int AS n FROM matching_runs WHERE batch_id='interpretation-rollback'")).n,0);
+      assert.equal((await connection.one("SELECT count(*)::int AS n FROM ingestion_receipts WHERE batch_id='interpretation-rollback'")).n,0);
+    } finally {await connection.none('ALTER TABLE run_products DROP CONSTRAINT test_snapshot_failure');}
+    const legacyRun=await createRun('legacy-evaluator',['u036']);
+    await connection.none("UPDATE matching_runs SET evaluator_version='deterministic-v1' WHERE run_id=$1",[legacyRun]);
+    const legacyPage=await evaluatedPage(legacyRun,null,250,true);
+    assert.equal(legacyPage.evaluator_version,'deterministic-v1');
+    assert.ok(legacyPage.products.every(p=>!p.interpretation));
+    await persist(legacyPage,null,250);
+    assert.equal((await persist(await evaluatedPage(legacyRun,null,250,true),null,250)).duplicate,true);
+    console.log('Matching interpretation tests passed: categorized issues, unpublished criteria, validated explanations, immutable snapshots, missing cache, rollback, replay, and legacy evaluator retries.');
     await connection.one(saveSQL,[JSON.stringify({...products[0],extractor_version:'test-new-source-version'})]);
     const changedInterpretation=(await claimInterpretation())[0];
     assert.equal(changedInterpretation.product_id,products[0].product_id);
@@ -344,6 +421,14 @@ async function main() {
     const safeHTML=new Function('$json',prepNode('Render Digests').parameters.jsCode)(fakePage)[0].json.jobs[0].payload.html;
     assert.ok(!safeHTML.includes('<img'));
     assert.ok(!safeHTML.includes('javascript:'));
+    fakePage.people[0].matches[0].evaluation.outstanding_requirements=[
+      {field:'work_experience_years',reason:'Required numeric fact is missing',issue_type:'missing_fact'},
+      {field:'monthly_income_paise',reason:'Conflicting source claims',conflict:{status:'unresolved'},interpretation:{explanation:'Conflicting <claims> stay unresolved'}},
+    ];
+    const categorizedMessage=new Function('$json',prepNode('Render Digests').parameters.jsCode)(fakePage)[0].json.jobs[0].payload;
+    assert.match(categorizedMessage.text,/Missing applicant fact/);
+    assert.match(categorizedMessage.text,/Source conflict/);
+    assert.match(categorizedMessage.html,/Conflicting &lt;claims&gt; stay unresolved/);
     fakePage.people[0].matches[0].url='https://www.icici.bank.in/personal-banking/loans/personal-loan/eligibility';
     const renderWithoutURL=new Function('$json','URL',prepNode('Render Digests').parameters.jsCode);
     assert.match(renderWithoutURL(fakePage,undefined)[0].json.jobs[0].payload.html,/Official product criteria/);

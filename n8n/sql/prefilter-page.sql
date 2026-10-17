@@ -1,5 +1,5 @@
 WITH run AS MATERIALIZED (
-    SELECT run_id,batch_id FROM matching_runs WHERE run_id=$1
+    SELECT run_id,batch_id,evaluator_version FROM matching_runs WHERE run_id=$1
 ), fetched AS MATERIALIZED (
     SELECT u.user_id,u.age,u.credit_score,u.monthly_income_paise,u.employment_status
     FROM import_users u JOIN run r USING (batch_id)
@@ -8,8 +8,9 @@ WITH run AS MATERIALIZED (
 ), page AS MATERIALIZED (
     SELECT * FROM fetched ORDER BY user_id LIMIT $3::integer
 ), products AS MATERIALIZED (
-    SELECT v.product_id,v.version_hash,v.rules,v.evidence
-    FROM run_products rp JOIN product_rule_versions v USING (product_id,version_hash)
+    SELECT v.product_id,v.version_hash,v.rules,v.evidence,
+        CASE WHEN r.evaluator_version IS DISTINCT FROM 'deterministic-v1' THEN rp.interpretation END AS interpretation
+    FROM run_products rp JOIN product_rule_versions v USING (product_id,version_hash) JOIN run r USING (run_id)
     WHERE rp.run_id=$1
 ), hard_rules AS MATERIALIZED (
     SELECT p.product_id,r->>'field' AS field,r->>'operator' AS operator,r->>'value' AS text_value,
@@ -39,7 +40,8 @@ WITH run AS MATERIALIZED (
         END END IS TRUE
     )
 )
-SELECT $1::text AS run_id,EXISTS(SELECT 1 FROM run) AS run_found,
+SELECT COALESCE((SELECT evaluator_version FROM run),'deterministic-v2') AS evaluator_version,
+    $1::text AS run_id,EXISTS(SELECT 1 FROM run) AS run_found,
     (SELECT max(user_id) FROM page) AS next_cursor,
     (SELECT count(*)>$3::integer FROM fetched) AS has_more,
     (SELECT count(*)::integer FROM page) AS users_scanned,
@@ -47,4 +49,4 @@ SELECT $1::text AS run_id,EXISTS(SELECT 1 FROM run) AS run_found,
     (SELECT count(*) FROM page)*(SELECT count(*) FROM products) AS pairs_considered,
     (SELECT count(*)::integer FROM candidates) AS candidate_count,
     COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.user_id,c.product_id) FROM candidates c),'[]'::jsonb) AS candidates,
-    COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.product_id) FROM products p),'[]'::jsonb) AS products;
+    COALESCE((SELECT jsonb_agg((to_jsonb(p)-'interpretation') || CASE WHEN p.interpretation IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('interpretation',p.interpretation) END ORDER BY p.product_id) FROM products p),'[]'::jsonb) AS products;

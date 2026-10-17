@@ -23,13 +23,34 @@ function render(data){
  if(data.ingestion_status==='failed'){$('stage-import').textContent='Import failed';$('stage-import').setAttribute('aria-label','Import failed');}
  $('summary').textContent=data.error||(complete?'No potential matches.':data.matching_status==='failed'?'Matching failed.':data.ingestion_status==='ingested'?(scanned>=data.accepted_rows?'Finalizing…':scanned?'Matching '+scanned.toLocaleString()+' / '+data.accepted_rows.toLocaleString()+' profiles':'Queued for matching…'):data.upload_status==='awaiting_upload'?'Waiting for file…':'Importing…');
  $('match-rows').replaceChildren();
- const labels={nationality:'Nationality',monthly_income_paise:'Income',work_experience_years:'Work experience',current_employer_years:'Current employer tenure',age_at_maturity:'Age at maturity',employment_status:'Employment',employer_category:'Employer',credit_score:'Credit score'};
+ const labels={age:'Age',nationality:'Nationality',monthly_income_paise:'Income',work_experience_years:'Work experience',current_employer_years:'Current employer tenure',age_at_maturity:'Age at maturity',employment_status:'Employment',employer_category:'Employer',credit_score:'Credit score'};
  for(const match of data.matches){
   const row=document.createElement('tr');
   for(const value of [match.user_id,match.product_name]){const cell=document.createElement('td');cell.textContent=value;row.appendChild(cell);}
-  const status=document.createElement('td'),badge=document.createElement('span');badge.className='status';badge.textContent=match.status==='conditional_candidate'?'Needs review':'Checks passed';status.appendChild(badge);row.appendChild(status);
-  const cell=document.createElement('td'),requirements=match.outstanding_requirements||[];
-  if(requirements.length){const details=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('ul');details.className='requirements';summary.textContent=requirements.length+' checks to verify';details.appendChild(summary);for(const requirement of requirements){const item=document.createElement('li');item.textContent=(labels[requirement.field]||requirement.field)+': '+requirement.reason;list.appendChild(item);}details.appendChild(list);cell.appendChild(details);}else{cell.textContent='—';}
+  const requirements=match.outstanding_requirements||[];
+  const missing=match.missing_facts||requirements.filter(r=>r.missing_fields?.length&&!r.conflict);
+  const issues=match.source_issues||requirements.filter(r=>r.conflict||!r.missing_fields?.length);
+  const conflicts=issues.filter(r=>r.conflict),conditions=issues.filter(r=>!r.conflict);
+  const passed=match.passed_checks||[];
+  const status=document.createElement('td');
+  for(const label of [match.known_criteria_passed||match.status==='checked_rules_passed'?'Known checks passed':null,missing.length?'Missing facts':null,conflicts.length?'Source conflict':null,conditions.length?'Source conditions':null].filter(Boolean)){
+   const badge=document.createElement('span');badge.className='status';badge.textContent=label;status.appendChild(badge);
+  }
+  if(!status.childNodes.length)status.textContent='Additional checks';row.appendChild(status);
+  const cell=document.createElement('td'),details=document.createElement('details'),summary=document.createElement('summary');details.className='requirements';summary.textContent=passed.length+' checks passed';details.appendChild(summary);
+  const groups=[['Passed checks',passed],['Missing applicant facts',missing],['Source conflicts',conflicts],['Source conditions',conditions],['Preferences',match.preferences||[]],['Not stated in sources',match.unpublished_criteria||[]]];
+  for(const [title,checks] of groups){
+   if(!checks.length)continue;
+   const heading=document.createElement('strong'),list=document.createElement('ul');heading.textContent=title;details.appendChild(heading);
+   for(const check of checks){
+    const item=document.createElement('li');item.textContent=(labels[check.field]||check.field)+': '+check.reason;
+    for(const claim of check.conflict?.claims||[]){if(claim.evidence?.excerpt){const evidence=document.createElement('p');evidence.textContent=claim.scope+': '+claim.evidence.excerpt;item.appendChild(evidence);}}
+    if(check.interpretation){const explanation=document.createElement('p');explanation.textContent='AI source interpretation: '+check.interpretation.explanation;item.appendChild(explanation);const evidence=document.createElement('p');evidence.textContent='Source: “'+check.interpretation.evidence_excerpt+'” · '+check.interpretation.model;item.appendChild(evidence);}
+    list.appendChild(item);
+   }
+   details.appendChild(list);
+  }
+  cell.appendChild(details);
   row.appendChild(cell);$('match-rows').appendChild(row);
  }
  $('preview').textContent='First '+data.matches.length;
