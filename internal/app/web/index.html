@@ -24,6 +24,13 @@
       <p id="message" role="status" aria-live="polite" hidden></p>
     </form>
   </section>
+  <button id="show-history" type="button" class="secondary history-toggle" aria-expanded="false" aria-controls="history">Previous runs</button>
+  <section id="history" hidden aria-labelledby="history-title">
+    <h2 id="history-title">Previous runs</h2>
+    <p id="history-empty" class="muted">No previous runs in this browser.</p>
+    <p id="history-warning" class="muted" hidden>Browser storage is unavailable; history may not survive a refresh.</p>
+    <ul id="run-list" class="run-history"></ul>
+  </section>
   <section id="progress" hidden aria-labelledby="progress-title">
     <div class="section-head"><div><h2 id="progress-title">Overview</h2><p id="batch"></p></div><button id="refresh" type="button" class="secondary" aria-label="Refresh status">Refresh</button></div>
     <ol class="stages" aria-label="Processing stages"><li id="stage-upload">Upload</li><li id="stage-import">Import</li><li id="stage-match">Match</li></ol>

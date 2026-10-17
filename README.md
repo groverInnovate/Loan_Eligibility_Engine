@@ -78,7 +78,7 @@ Open http://127.0.0.1:8080 and http://localhost:5678. Use `internal/ingestion/te
 user_id,name,email,monthly_income,credit_score,employment_status,age
 ```
 
-Uploads are capped at 16 MiB. One invalid row rolls back all profiles and the outbox event; a sanitized failure summary remains. Existing batch IDs reuse their durable outcome. A corrected file needs a new upload/batch. Files and capabilities stay under ignored `tmp/` and browser session storage respectively; losing the capability means the browser cannot reopen that batch's status.
+Uploads are capped at 16 MiB. One invalid row rolls back all profiles and the outbox event; a sanitized failure summary remains. Existing batch IDs reuse their durable outcome. A corrected file needs a new upload/batch. Files stay under ignored `tmp/`. This browser saves run references and their private access capabilities in local storage. Refresh opens a clean upload screen; Previous runs lets you explicitly inspect a saved run and its current status. Results remain in PostgreSQL. History is browser-specific; clearing browser storage loses access references, not database records.
 
 New runs always assume Indian nationality and net monthly INR income. These configured dataset assumptions are recorded with the relevant checks and frozen per run; there is no UI toggle. Explicit contradictory facts are not overwritten. Missing employer class, work tenure, loan term and other facts remain unknown.
 

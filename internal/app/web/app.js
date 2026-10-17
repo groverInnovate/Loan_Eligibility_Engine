@@ -1,14 +1,42 @@
 const $=id=>document.getElementById(id);
-let current=null,timer=null,processing=false,matchCursor=null,matchHistory=[];
+let current=null,timer=null,processing=false,matchCursor=null,matchHistory=[],uploading=false;
 function busy(value){processing=value;$('submit').disabled=value;$('submit').firstChild.textContent=value?'Processing… ':'Run matching ';}
-try{current=JSON.parse(sessionStorage.getItem('clickpe-batch'));}catch{}
+let runs=[],historyPersistent=true;
+const validRun=run=>run&&typeof run.batch_id==='string'&&typeof run.token==='string';
+try{const saved=JSON.parse(localStorage.getItem('clickpe-runs')||'[]');if(Array.isArray(saved))runs=saved.filter(validRun);}catch{historyPersistent=false;}
+function saveHistory(){
+ try{let saved=[];try{saved=JSON.parse(localStorage.getItem('clickpe-runs')||'[]');}catch{}if(Array.isArray(saved))for(const run of saved.filter(validRun))if(!runs.some(item=>item.batch_id===run.batch_id))runs.push(run);localStorage.setItem('clickpe-runs',JSON.stringify(runs));historyPersistent=true;return true;}catch{historyPersistent=false;return false;}
+}
+try{const legacy=JSON.parse(sessionStorage.getItem('clickpe-batch'));if(validRun(legacy)&&!runs.some(run=>run.batch_id===legacy.batch_id))runs.unshift({batch_id:legacy.batch_id,token:legacy.token,file_name:'Previous upload'});if(saveHistory())sessionStorage.removeItem('clickpe-batch');}catch{}
+function remember(run){
+ const reference={batch_id:run.batch_id,token:run.token,file_name:run.file_name,created_at:run.created_at};
+ const index=runs.findIndex(item=>item.batch_id===run.batch_id);if(index<0)runs.unshift(reference);else runs[index]={...runs[index],...reference};
+ saveHistory();renderHistory();
+}
+function renderHistory(){
+ $('run-list').replaceChildren();
+ $('history-empty').hidden=!!runs.length;
+ $('history-warning').hidden=historyPersistent;
+ for(const run of runs){
+  const item=document.createElement('li'),label=document.createElement('span'),name=document.createElement('strong'),date=document.createElement('small'),inspect=document.createElement('button');
+  name.textContent=run.file_name||'CSV upload';label.appendChild(name);
+  if(run.created_at){date.textContent=new Date(run.created_at).toLocaleString();label.appendChild(date);}
+  inspect.disabled=uploading;inspect.type='button';inspect.className='secondary';inspect.textContent='Inspect';inspect.setAttribute('aria-label','Inspect '+name.textContent+(date.textContent?' · '+date.textContent:''));
+  inspect.addEventListener('click',()=>{
+   clearTimeout(timer);current=run;matchCursor=null;matchHistory=[];$('progress').hidden=true;$('results').hidden=true;
+   $('history').hidden=true;$('show-history').setAttribute('aria-expanded','false');message('Loading run…');poll();
+  });
+  item.append(label,inspect);$('run-list').appendChild(item);
+ }
+}
 function message(text,error=false){$('message').hidden=!text;$('message').textContent=text;$('message').className=error?'error':'';}
 async function request(path,options={}){
  const response=await fetch(path,{...options,signal:AbortSignal.timeout(10000)});const data=await response.json();
- if(!response.ok)throw new Error(data.error||'Request failed');return data;
+ if(!response.ok){const error=new Error(data.error||'Request failed');error.status=response.status;throw error;}return data;
 }
 function stage(id,done,label){$(id).classList.toggle('done',done);$(id).textContent=label;$(id).setAttribute('aria-label',label+(done?' complete':' pending'));}
 function render(data){
+ if(current.file_name!==data.file_name){current.file_name=data.file_name;remember(current);}
  $('progress').hidden=false;$('batch').textContent=data.file_name;
  const complete=data.matching_status==='completed',failed=data.ingestion_status==='failed'||data.matching_status==='failed';
  const scanned=data.matching_progress?.users_scanned||0;
@@ -65,8 +93,9 @@ async function poll(){
  clearTimeout(timer);if(!current)return;
  const batch=current,cursor=matchCursor;
  const query=cursor?'?'+new URLSearchParams({after_user_id:cursor.user_id,after_product_id:cursor.product_id}):'';
- try{const data=await request('/api/uploads/'+batch.batch_id+query,{headers:{Authorization:'Bearer '+batch.token}});if(current!==batch||matchCursor!==cursor)return;const terminal=render(data);message('');if(!terminal)timer=setTimeout(poll,2000);}catch(error){message('Connection interrupted. Retrying…',true);timer=setTimeout(poll,3000);}
+ try{const data=await request('/api/uploads/'+batch.batch_id+query,{headers:{Authorization:'Bearer '+batch.token}});if(current!==batch||matchCursor!==cursor)return;const terminal=render(data);message('');if(!terminal)timer=setTimeout(poll,2000);}catch(error){if(current!==batch||matchCursor!==cursor)return;if(error.status===404){busy(false);message('This run is no longer available.',true);return;}message('Connection interrupted. Retrying…',true);timer=setTimeout(poll,3000);}
 }
+$('show-history').addEventListener('click',()=>{const open=$('history').hidden;$('history').hidden=!open;$('show-history').setAttribute('aria-expanded',String(open));if(open){saveHistory();renderHistory();}});
 $('csv').addEventListener('change',()=>{const file=$('csv').files[0];$('filename').textContent=file?file.name:'Choose a CSV';message('');});
 $('refresh').addEventListener('click',poll);
 $('next-matches').addEventListener('click',()=>{
@@ -80,13 +109,12 @@ $('previous-matches').addEventListener('click',()=>{
 $('upload-form').addEventListener('submit',async event=>{
  event.preventDefault();const file=$('csv').files[0];if(!file)return;
  if(file.size>16*1024*1024){message('Choose a CSV no larger than 16 MiB.',true);return;}
- matchCursor=null;matchHistory=[];busy(true);$('upload-form').setAttribute('aria-busy','true');message('Preparing upload…');clearTimeout(timer);$('progress').hidden=true;$('results').hidden=true;
+ uploading=true;$('history').hidden=true;$('show-history').setAttribute('aria-expanded','false');$('show-history').disabled=true;current=null;matchCursor=null;matchHistory=[];busy(true);$('upload-form').setAttribute('aria-busy','true');message('Preparing upload…');clearTimeout(timer);$('progress').hidden=true;$('results').hidden=true;
  try{
-  current=await request('/api/uploads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_name:file.name,size_bytes:file.size})});
-  sessionStorage.setItem('clickpe-batch',JSON.stringify(current));message('Uploading file…');
+  const created=await request('/api/uploads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_name:file.name,size_bytes:file.size})});
+  current={...created,file_name:file.name,created_at:new Date().toISOString()};remember(current);message('Uploading file…');
   const uploaded=await fetch(current.upload_url,{method:'PUT',headers:current.upload_headers,body:file});
   if(!uploaded.ok)throw new Error('Upload failed ('+uploaded.status+'). Start a new upload to retry.');
   message('');await poll();
- }catch(error){busy(false);message(error.message,true);}finally{$('submit').disabled=processing;$('upload-form').setAttribute('aria-busy','false');}
+ }catch(error){busy(false);message(error.message,true);}finally{uploading=false;$('show-history').disabled=false;renderHistory();$('submit').disabled=processing;$('upload-form').setAttribute('aria-busy','false');}
 });
-if(current)poll();
