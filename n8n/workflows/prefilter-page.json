@@ -89,7 +89,7 @@
         "operation": "executeQuery",
         "query": "SELECT $1::jsonb || jsonb_build_object('persistence',save_evaluated_page($1::jsonb,$2::text,$3::integer)) AS page;",
         "options": {
-          "queryReplacement": "={{ [JSON.stringify($json), $('Validate Page').first().json.after_user_id, $('Validate Page').first().json.page_size] }}"
+          "queryReplacement": "={{ [$json.payload, $('Validate Page').first().json.after_user_id, $('Validate Page').first().json.page_size] }}"
         }
       },
       "credentials": {
@@ -126,6 +126,19 @@
         "options": {
           "responseCode": 200
         }
+      }
+    },
+    {
+      "id": "serialize-page",
+      "name": "Serialize Evaluated Page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        180
+      ],
+      "parameters": {
+        "jsCode": "return [{json: {payload: JSON.stringify($json)}}];\n"
       }
     }
   ],
@@ -167,7 +180,7 @@
       "main": [
         [
           {
-            "node": "Save Evaluated Page",
+            "node": "Serialize Evaluated Page",
             "type": "main",
             "index": 0
           }
@@ -190,6 +203,17 @@
         [
           {
             "node": "Return Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Serialize Evaluated Page": {
+      "main": [
+        [
+          {
+            "node": "Save Evaluated Page",
             "type": "main",
             "index": 0
           }

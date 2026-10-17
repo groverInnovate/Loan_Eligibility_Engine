@@ -1,5 +1,5 @@
 service: clickpe-loan-engine
-frameworkVersion: '4'
+frameworkVersion: '3'
 provider:
   name: aws
   runtime: provided.al2023
@@ -45,14 +45,12 @@ functions:
   api:
     handler: bootstrap
     timeout: 15
-    reservedConcurrency: 2
     package:
       artifact: tmp/build/api.zip
     events:
       - httpApi: '*'
   ingest:
     handler: bootstrap
-    reservedConcurrency: 2
     package:
       artifact: tmp/build/ingest.zip
     events:
@@ -62,6 +60,12 @@ functions:
           maximumConcurrency: 2
           functionResponseType: ReportBatchItemFailures
 resources:
+  extensions:
+    HttpApiStage:
+      Properties:
+        DefaultRouteSettings:
+          ThrottlingBurstLimit: 5
+          ThrottlingRateLimit: 2
   Parameters:
     MasterPassword:
       Type: String

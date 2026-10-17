@@ -7,6 +7,8 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const node = name => input.workflow.nodes.find(node => node.name === name);
 assert.equal(node('Evaluate Eligibility').parameters.jsCode, input.evaluator);
 assert.equal(node('Select Candidate Page').parameters.query, input.sql);
+const serialize = page => new Function('$json',node('Serialize Evaluated Page').parameters.jsCode)(page)[0].json.payload;
+assert.ok(node('Save Evaluated Page').parameters.options.queryReplacement.includes('$json.payload'));
 const evaluate = (page, options = {}) => new Function('$json', '$', input.evaluator)(page, () => ({first: () => ({json: options})}))[0].json;
 const numericRule = (field, operator, value, extra = {}) => ({field, operator, value, classification: 'mandatory', ...extra});
 const user = {user_id:'test', age:30, credit_score:700, monthly_income_paise:3000000, employment_status:'Salaried'};
@@ -194,9 +196,11 @@ async function main() {
     await connection.none("INSERT INTO outbox_events (event_id,event_type,batch_id) VALUES ('users.ingested:test-batch','users.ingested','test-batch')");
     const {run_id} = await connection.one("SELECT accept_matching_run('users.ingested:test-batch','test-batch') AS run_id");
     const first = await connection.one(input.sql, [run_id,null,250]);
+    assert.deepEqual(JSON.parse(serialize(first)),first);
     const raw = {...first,candidates:users.flatMap(u => first.products.map(p => ({...u,product_id:p.product_id,version_hash:p.version_hash})))};
     for (const use_demo_assumptions of [false,true]) {
       const baseline = evaluate(raw, {use_demo_assumptions});
+      assert.deepEqual(JSON.parse(serialize(baseline)),baseline);
       for (const size of [1,7,250,1000]) {
         let cursor = null;
         const sqlPairs = new Map();
