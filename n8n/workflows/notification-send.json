@@ -1,0 +1,184 @@
+{
+  "id": "clickpeNotificationSend",
+  "name": "Clickpe - Send SES Notifications",
+  "active": false,
+  "nodes": [
+    {
+      "id": "worker-manual",
+      "name": "Run Notifications",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "worker-schedule",
+      "name": "Poll Notifications",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "claim-notification",
+      "name": "Claim Notification",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH uncertain AS (\n UPDATE notifications SET status='ambiguous',last_error='Send outcome unknown after interrupted execution'\n WHERE status='sending' AND claimed_until<now() RETURNING notification_id\n), claimed AS (\n UPDATE notifications n SET status='sending',claim_token=gen_random_uuid()::text,\n claimed_until=now()+interval '2 minutes',attempt_count=attempt_count+1\n WHERE notification_id=(SELECT n.notification_id FROM notifications n CROSS JOIN notification_settings c\n WHERE n.status='pending' AND c.enabled AND n.payload->>'to'=c.recipient AND n.payload->>'from'=c.sender\n ORDER BY n.created_at,n.notification_id LIMIT 1 FOR UPDATE OF n SKIP LOCKED) RETURNING *\n) SELECT n.*,c.recipient AS approved_recipient,c.sender AS approved_sender FROM claimed n CROSS JOIN notification_settings c;\n",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "clickpeAppPostgres",
+          "name": "Clickpe application PostgreSQL"
+        }
+      }
+    },
+    {
+      "id": "validate-recipient",
+      "name": "Validate Recipient",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "if ($json.payload.to !== $json.approved_recipient || $json.payload.from !== $json.approved_sender) throw new Error('Notification recipient is not approved');\nreturn [{json:$json}];"
+      }
+    },
+    {
+      "id": "send-ses",
+      "name": "Send via AWS SES",
+      "type": "n8n-nodes-base.awsSes",
+      "typeVersion": 1,
+      "position": [
+        720,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "iam",
+        "resource": "email",
+        "operation": "send",
+        "isBodyHtml": true,
+        "subject": "={{ $json.payload.subject }}",
+        "body": "={{ $json.payload.html }}",
+        "fromEmail": "={{ $json.payload.from }}",
+        "toAddresses": "={{ [$json.payload.to] }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "aws": {
+          "id": "clickpeAws",
+          "name": "Clickpe AWS"
+        }
+      }
+    },
+    {
+      "id": "record-send-outcome",
+      "name": "Record Send Outcome",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE notifications SET status=CASE WHEN $3::text IS NOT NULL THEN 'accepted' ELSE 'ambiguous' END,message_id=$3,accepted_at=CASE WHEN $3::text IS NOT NULL THEN now() END,last_error=CASE WHEN $3::text IS NULL THEN 'SES outcome not confirmed; review before retry' END WHERE notification_id=$1 AND claim_token=$2 AND status='sending' RETURNING notification_id,status,message_id;",
+        "options": {
+          "queryReplacement": "={{ [$('Claim Notification').first().json.notification_id,$('Claim Notification').first().json.claim_token,$json.SendEmailResponse?.SendEmailResult?.MessageId ?? $json.SendEmailResult?.MessageId ?? $json.MessageId ?? null] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "clickpeAppPostgres",
+          "name": "Clickpe application PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Notifications": {
+      "main": [
+        [
+          {
+            "node": "Claim Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll Notifications": {
+      "main": [
+        [
+          {
+            "node": "Claim Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Notification": {
+      "main": [
+        [
+          {
+            "node": "Validate Recipient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Recipient": {
+      "main": [
+        [
+          {
+            "node": "Send via AWS SES",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send via AWS SES": {
+      "main": [
+        [
+          {
+            "node": "Record Send Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  }
+}

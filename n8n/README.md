@@ -192,3 +192,22 @@ resolve genuine conflicts. Cached source findings are inspectable alongside
 immutable rule versions; they are not per-pair model decisions.
 API contract: https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions/structured-outputs
 Fixture tests run through test-eligibility.py; live API verification awaits the key.
+
+## SES notification workflows
+
+Migration 010 adds frozen notification jobs and unique match membership.
+`Prepare Notification Digests` prepares at most 250 user digests per execution.
+Messages explain conditional matches and missing requirements, escape HTML, and
+use only official lender links. Source CSV email addresses are never selected.
+`Send SES Notifications` uses n8n's AWS SES node and checks the controlled target
+again at send time. MessageId means SES acceptance, not inbox delivery. Expired
+or unconfirmed sends become ambiguous and are never blindly retried.
+
+Configure AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, optional session
+token, SES_FROM_EMAIL, and SES_TEST_RECIPIENT privately in `.env`. Verify both
+identities in that SES region while the account is in sandbox. Run
+`python3 scripts/setup-n8n.py n8n/workflows/notification-prepare.json n8n/workflows/notification-send.json`
+and `python3 scripts/configure-ses.py`. Set SES_ENABLED=true only when ready.
+Sending starts only after an explicit `SELECT release_notifications(2);`; the
+global default cap is two jobs, all other jobs stay deferred. No live SES send
+has been verified yet; credentials/identities remain required.

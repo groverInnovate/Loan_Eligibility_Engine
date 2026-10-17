@@ -318,6 +318,50 @@ async function main() {
     assert.equal(changedInterpretation.product_id,products[0].product_id);
     assert.equal(changedInterpretation.attempt_count,1);
     assert.equal(validate({error:'Unavailable'},prepare(changedInterpretation)).status,'failed');
+    const prepNode=name=>input.notification_prepare.nodes.find(n=>n.name===name);
+    const sendNode=name=>input.notification_send.nodes.find(n=>n.name===name);
+    const loadNotifications=()=>connection.any(prepNode('Load Notification Page').parameters.query);
+    assert.deepEqual(await loadNotifications(),[]);
+    await connection.none("UPDATE notification_settings SET sender='sender@example.com',recipient='owned@example.com'");
+    let preparedJobs=0;
+    for(let i=0;i<5;i++) {
+      const claimed=(await loadNotifications())[0];if(!claimed)break;
+      const rendered=new Function('$json',prepNode('Render Digests').parameters.jsCode)(claimed)[0].json;
+      if(rendered.jobs.length) {
+        const bad=structuredClone(rendered.jobs);bad[0].payload.to='sample@example.com';
+        await assert.rejects(()=>connection.one(prepNode('Save Notification Jobs').parameters.query,[rendered.run_id,rendered.claim_token,JSON.stringify(bad)]),/Unapproved notification target/);
+      }
+      preparedJobs+=(await connection.one(prepNode('Save Notification Jobs').parameters.query,[rendered.run_id,rendered.claim_token,JSON.stringify(rendered.jobs)])).jobs_added;
+    }
+    assert.ok(preparedJobs>2);
+    const messages=await connection.many('SELECT * FROM notifications');
+    for(const message of messages) {
+      assert.equal(message.payload.to,'owned@example.com');
+      assert.equal(message.status,'deferred');
+      assert.match(message.payload.html,/not loan approval/);
+    }
+    const fakePage={run_id:'r',claim_token:'c',sender:'sender@example.com',recipient:'owned@example.com',people:[{user_id:'x',name:'<img src=x onerror=alert(1)>',matches:[{product_name:'<b>Loan</b>',status:'conditional_candidate',interest_min_bps:1000,interest_max_bps:2000,evaluation:{passed_checks:[],outstanding_requirements:[{field:'age',reason:'Missing'}]},url:'javascript:alert(1)'}]}]};
+    const safeHTML=new Function('$json',prepNode('Render Digests').parameters.jsCode)(fakePage)[0].json.jobs[0].payload.html;
+    assert.ok(!safeHTML.includes('<img'));
+    assert.ok(!safeHTML.includes('javascript:'));
+    await assert.rejects(()=>connection.one('SELECT release_notifications(2)'),/not configured and enabled/);
+    await connection.none('UPDATE notification_settings SET enabled=true');
+    assert.equal((await connection.one('SELECT release_notifications(2) AS n')).n,2);
+    assert.equal((await connection.one('SELECT release_notifications(2) AS n')).n,0);
+    const claimNotification=()=>connection.any(sendNode('Claim Notification').parameters.query);
+    await connection.none("UPDATE notification_settings SET recipient='different@example.com'");
+    assert.deepEqual(await claimNotification(),[]);
+    await connection.none("UPDATE notification_settings SET recipient='owned@example.com'");
+    const sending=(await claimNotification())[0];
+    new Function('$json',sendNode('Validate Recipient').parameters.jsCode)(sending);
+    await connection.one(sendNode('Record Send Outcome').parameters.query,[sending.notification_id,sending.claim_token,'mock-ses-message']);
+    assert.equal((await connection.one('SELECT status FROM notifications WHERE notification_id=$1',[sending.notification_id])).status,'accepted');
+    const interrupted=(await claimNotification())[0];
+    await connection.none("UPDATE notifications SET claimed_until=now()-interval '1 second' WHERE notification_id=$1",[interrupted.notification_id]);
+    assert.deepEqual(await claimNotification(),[]);
+    assert.equal((await connection.one('SELECT status FROM notifications WHERE notification_id=$1',[interrupted.notification_id])).status,'ambiguous');
+    assert.equal((await connection.one('SELECT count(*)::int AS n FROM notification_items')).n,(await connection.one('SELECT count(*)::int AS n FROM matches')).n);
+    console.log('Notification fixture tests passed: frozen digests, zero-match dispatch, controlled recipients, escaping, release cap, accepted MessageId, and interrupted-send ambiguity. No email sent.');
     console.log('LLM fixture tests passed: schema/evidence validation, conflict preservation, no per-user calls, version cache hits/invalidation, and safe gateway failure. No paid requests made.');
     console.log('Finalization tests passed: atomic matches/completion/notification intent, replay, unfinished runs, rollback, and zero matches.');
     console.log('Worker tests passed: exclusive claims, expiry recovery, stale-worker fencing, saved-cursor resume, and exhausted-run exclusion.');

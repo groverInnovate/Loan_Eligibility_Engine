@@ -1,0 +1,145 @@
+{
+  "id": "clickpeNotificationPrepare",
+  "name": "Clickpe - Prepare Notification Digests",
+  "active": false,
+  "nodes": [
+    {
+      "id": "worker-manual",
+      "name": "Run Notifications",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "worker-schedule",
+      "name": "Poll Notifications",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "load-notification-page",
+      "name": "Load Notification Page",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH claimed AS (\n UPDATE notification_dispatches d SET claim_token=gen_random_uuid()::text,claimed_until=now()+interval '60 seconds'\n WHERE run_id=(SELECT run_id FROM notification_dispatches WHERE prepared_at IS NULL\n AND (claimed_until IS NULL OR claimed_until<now()) AND EXISTS(SELECT 1 FROM notification_settings WHERE sender IS NOT NULL AND recipient IS NOT NULL)\n ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *\n), people AS (\n SELECT u.user_id,u.name,jsonb_agg(jsonb_build_object('match_id',m.match_id,'product_name',p.product_name,\n   'interest_min_bps',v.interest_min_bps,'interest_max_bps',v.interest_max_bps,'status',m.status,'evaluation',m.evaluation,\n   'url',v.evidence->'eligibility'->>'url') ORDER BY m.product_id) AS matches\n FROM claimed d JOIN matching_runs r USING(run_id) JOIN matches m USING(run_id)\n JOIN import_users u ON u.batch_id=r.batch_id AND u.user_id=m.user_id\n JOIN loan_products p USING(product_id) JOIN product_rule_versions v ON v.product_id=m.product_id AND v.version_hash=m.version_hash\n WHERE NOT EXISTS(SELECT 1 FROM notifications n WHERE n.run_id=m.run_id AND n.user_id=m.user_id)\n GROUP BY u.user_id,u.name ORDER BY u.user_id LIMIT 250\n) SELECT d.run_id,d.claim_token,c.sender,c.recipient,COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.user_id) FROM people p),'[]') AS people\nFROM claimed d CROSS JOIN notification_settings c;\n",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "clickpeAppPostgres",
+          "name": "Clickpe application PostgreSQL"
+        }
+      }
+    },
+    {
+      "id": "render-digests",
+      "name": "Render Digests",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const page = $json;\nconst escape = value => String(value ?? '').replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));\nconst labels = {nationality:'Nationality',monthly_income_paise:'Income requirement',work_experience_years:'Total employment tenure',current_employer_years:'Current employer tenure',employer_category:'Employer category',age_at_maturity:'Age at loan maturity',employment_status:'Employment category',credit_score:'Credit score'};\nconst safeURL = value => {try {const u=new URL(value);return u.protocol==='https:' && ['www.hdfc.bank.in','www.icici.bank.in','www.bajajfinserv.in'].includes(u.hostname) ? u.href : null;} catch {return null;}};\nconst jobs = page.people.map(person => {\n const lines = [`Hello ${person.name},`,'',`Potential loan matches for profile ${person.user_id}:`];\n let html=`<p>Hello ${escape(person.name)},</p><p>Potential loan matches for profile ${escape(person.user_id)}:</p>`;\n for (const match of person.matches) {\n  const state = match.status==='conditional_candidate' ? 'Conditional potential match' : 'Published checked requirements passed';\n  const rate=`Advertised interest: ${(match.interest_min_bps/100).toFixed(2)}%\u2013${(match.interest_max_bps/100).toFixed(2)}% per year`;\n  const outstanding=match.evaluation.outstanding_requirements.map(r=>`${labels[r.field] ?? r.field}: ${r.reason}`);\n  const passed=match.evaluation.passed_checks.map(r=>labels[r.field] ?? r.field);\n  const url=safeURL(match.url);\n  lines.push('',match.product_name,state,rate,`Checks passed: ${passed.join(', ') || 'None verified'}`,...outstanding.map(r=>'Still required: '+r),...(url?[url]:[]));\n  html+=`<h3>${escape(match.product_name)}</h3><p>${escape(state)}<br>${escape(rate)}</p><p>Checks passed: ${escape(passed.join(', ') || 'None verified')}</p>`;\n  if(outstanding.length) html+='<ul>'+outstanding.map(r=>'<li>'+escape(r)+'</li>').join('')+'</ul>';\n  if(url) html+=`<p><a href=\"${escape(url)}\">Official product criteria</a></p>`;\n }\n const disclaimer='These are indicative potential matches, not loan approval or an offer. Missing information and source conflicts still require verification.';\n lines.push('',disclaimer);html+='<p>'+escape(disclaimer)+'</p>';\n return {user_id:person.user_id,payload:{from:page.sender,to:page.recipient,subject:'Your potential personal-loan matches',text:lines.join('\\n'),html}};\n});\nreturn [{json:{run_id:page.run_id,claim_token:page.claim_token,jobs}}];\n"
+      }
+    },
+    {
+      "id": "save-notification-jobs",
+      "name": "Save Notification Jobs",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT save_notification_page($1,$2,$3::jsonb) AS jobs_added;",
+        "options": {
+          "queryReplacement": "={{ [$json.run_id,$json.claim_token,JSON.stringify($json.jobs)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "clickpeAppPostgres",
+          "name": "Clickpe application PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Notifications": {
+      "main": [
+        [
+          {
+            "node": "Load Notification Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll Notifications": {
+      "main": [
+        [
+          {
+            "node": "Load Notification Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Notification Page": {
+      "main": [
+        [
+          {
+            "node": "Render Digests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Digests": {
+      "main": [
+        [
+          {
+            "node": "Save Notification Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  }
+}

@@ -27,6 +27,12 @@ if settings.get("AI_GATEWAY_API_KEY"):
     credentials.append({"id":"clickpeAiGateway","name":"Clickpe AI Gateway","type":"httpHeaderAuth",
                         "data":{"name":"Authorization","value":"Bearer " + settings["AI_GATEWAY_API_KEY"]}})
 
+if settings.get("AWS_ACCESS_KEY_ID") and settings.get("AWS_SECRET_ACCESS_KEY"):
+    credentials.append({"id":"clickpeAws","name":"Clickpe AWS","type":"aws",
+                        "data":{"region":settings.get("AWS_REGION","ap-south-1"),"accessKeyId":settings["AWS_ACCESS_KEY_ID"],
+                                "secretAccessKey":settings["AWS_SECRET_ACCESS_KEY"],"temporaryCredentials":bool(settings.get("AWS_SESSION_TOKEN")),
+                                "sessionToken":settings.get("AWS_SESSION_TOKEN","")}})
+
 def n8n(*args, payload=None):
     subprocess.run(["docker", "compose", "exec", "-T", "n8n", "n8n", *args],
                    input=payload, cwd=root, check=True)
@@ -38,6 +44,9 @@ for path in workflows:
     n8n("import:workflow", "--input=/dev/stdin", payload=path.read_bytes())
     if workflow["id"] == "clickpeSourceInterpretation" and not settings.get("AI_GATEWAY_API_KEY"):
         print("Source interpretation imported but not published: configure AI_GATEWAY_API_KEY.")
+        continue
+    if workflow["id"] == "clickpeNotificationSend" and not (settings.get("AWS_ACCESS_KEY_ID") and settings.get("AWS_SECRET_ACCESS_KEY")):
+        print("SES sender imported but not published: configure AWS credentials.")
         continue
     n8n("publish:workflow", "--id=" + workflow["id"])
 subprocess.run(["docker", "compose", "restart", "n8n"], cwd=root, check=True)
