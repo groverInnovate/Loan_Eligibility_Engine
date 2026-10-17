@@ -10,6 +10,8 @@ Update it as the user resolves doubts or makes decisions. Keep confirmed decisio
 
 Current phase: complete local pipeline verified; optional AWS deployment and candidate submission deliverables remain.
 
+UI update (2026-10-17): minimal upload form, compact progress, expandable rule details; removed repeated explanatory copy. Explicit assumptions and conditional-match labels retained. Browser checked at 320/768/1024/1440 widths; upload API regression passed.
+
 Latest microtask (2026-10-17): AWS adapters/configuration and README implemented (migration 012). Signed conditional S3 uploads, exact-version reads/binding, SQS partial failures, invalid-file acknowledgment and duplicate delivery are tested. Linux ARM64 Lambda/relay binaries built. AWS stack not deployed. Full local 10,000-profile run: 40 pages, 30,000 pairs → 16,778 conditional matches; duplicate delivery retained one event/run. Invalid browser upload left zero rows/events. Live SES digest received; all three Gateway interpretations validated, repeated cache hit, reported cost $0.0016452. Video, collaborator invitations and submission remain candidate actions.
 
 

@@ -1,8 +1,40 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Loan Eligibility Engine</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
-<body><header><div class="brand">CLICKPE <span>Engineering demonstration</span></div><span class="badge">Engineering demonstration</span></header>
-<main><h1>Loan eligibility engine</h1><p class="intro">Import profiles, compare published lender criteria, and review potential matches with their outstanding requirements.</p>
-<section class="upload" aria-labelledby="upload-title"><h2 id="upload-title">Import user profiles</h2><form id="upload-form"><label for="csv">CSV file <span class="muted">· up to 16 MiB</span></label><input id="csv" name="csv" type="file" accept=".csv,text/csv" required aria-describedby="csv-help"><p id="csv-help" class="muted">Required columns, in this order:</p><code class="columns">user_id,name,email,monthly_income,credit_score,employment_status,age</code><label class="check"><input id="demo" type="checkbox">This is the supplied demo dataset: assume Indian nationality and net monthly INR income.</label><p class="muted">Any invalid row rejects the entire import. Emails are sent only to a configured test inbox.</p><button id="submit" type="submit">Upload and process</button><p id="message" role="status" aria-live="polite"></p></form></section>
-<section id="progress" hidden aria-labelledby="progress-title"><div class="section-head"><h2 id="progress-title">Batch progress</h2><button id="refresh" type="button" class="secondary">Refresh status</button></div><p id="batch" class="muted"></p><ol class="stages"><li id="stage-upload">Upload stored</li><li id="stage-import">Profiles imported</li><li id="stage-match">Matching complete</li></ol><div class="metrics"><div><strong id="users">0</strong><span>Profiles imported</span></div><div><strong id="pairs">0</strong><span>Pairs considered</span></div><div><strong id="survivors">0</strong><span>SQL survivors</span></div></div><p id="summary" role="status" aria-live="polite"></p><p id="notifications" class="muted"></p></section>
-<section id="results" hidden aria-labelledby="results-title"><h2 id="results-title">Potential matches</h2><p class="muted">Preview of the first 20 results. Conditional candidates still have unverified requirements.</p><div class="table-wrap"><table><thead><tr><th scope="col">Profile</th><th scope="col">Product</th><th scope="col">Outcome</th><th scope="col">Outstanding requirements</th></tr></thead><tbody id="match-rows"></tbody></table></div></section>
-<footer>ICICI Bank · HDFC Bank · Bajaj Finance<br>Indicative matching against captured public criteria. This is not lender approval or a loan offer.</footer></main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loan matches · clickpe</title>
+  <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+</head>
+<body>
+<header><a class="brand" href="/" aria-label="clickpe home">clickpe<span aria-hidden="true">.</span></a></header>
+<main>
+  <h1>Find loan matches.</h1>
+  <section class="upload" aria-label="Upload profiles">
+    <form id="upload-form">
+      <label class="file-picker" for="csv">
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6m-6 4h6"/></svg>
+        <span id="filename">Choose a CSV</span>
+        <span id="file-hint">CSV · 16 MiB max</span>
+        <input id="csv" name="csv" type="file" accept=".csv,text/csv" required aria-label="Choose a CSV" aria-describedby="file-hint">
+      </label>
+      <div class="form-options">
+        <label class="check"><input id="demo" type="checkbox">Assume Indian nationality &amp; net INR income</label>
+        <details class="format"><summary>CSV format</summary><code>user_id,name,email,monthly_income,credit_score,employment_status,age</code></details>
+      </div>
+      <button id="submit" type="submit">Run matching <span aria-hidden="true">↗</span></button>
+      <p id="message" role="status" aria-live="polite" hidden></p>
+    </form>
+  </section>
+  <section id="progress" hidden aria-labelledby="progress-title">
+    <div class="section-head"><div><h2 id="progress-title">Overview</h2><p id="batch"></p></div><button id="refresh" type="button" class="secondary" aria-label="Refresh status">Refresh</button></div>
+    <ol class="stages" aria-label="Processing stages"><li id="stage-upload">Upload</li><li id="stage-import">Import</li><li id="stage-match">Match</li></ol>
+    <div class="metrics"><div><strong id="users">0</strong><span>Profiles</span></div><div><strong id="pairs">0</strong><span>Pairs compared</span></div><div><strong id="survivors">0</strong><span>Potential matches</span></div></div>
+    <p id="summary" role="status" aria-live="polite"></p>
+  </section>
+  <section id="results" hidden aria-labelledby="results-title">
+    <div class="section-head"><h2 id="results-title">Potential matches</h2><span id="preview" class="muted"></span></div>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Profile</th><th scope="col">Product</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead><tbody id="match-rows"></tbody></table></div>
+    <p class="disclaimer">Indicative matches. Not loan approval.</p>
+  </section>
+</main>
+</body></html>
