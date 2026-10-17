@@ -18,7 +18,6 @@
         <input id="csv" name="csv" type="file" accept=".csv,text/csv" required aria-label="Choose a CSV" aria-describedby="file-hint">
       </label>
       <div class="form-options">
-        <label class="check"><input id="demo" type="checkbox">Assume Indian nationality &amp; net INR income</label>
         <details class="format"><summary>CSV format</summary><code>user_id,name,email,monthly_income,credit_score,employment_status,age</code></details>
       </div>
       <button id="submit" type="submit">Run matching <span aria-hidden="true">↗</span></button>
@@ -35,6 +34,7 @@
   <section id="results" hidden aria-labelledby="results-title">
     <div class="section-head"><h2 id="results-title">Potential matches</h2><span id="preview" class="muted"></span></div>
     <div class="table-wrap"><table><thead><tr><th scope="col">Profile</th><th scope="col">Product</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead><tbody id="match-rows"></tbody></table></div>
+    <nav id="match-pagination" class="match-pagination" aria-label="Match pages"><button id="previous-matches" type="button" class="secondary" disabled>Previous</button><button id="next-matches" type="button" class="secondary" disabled>Next</button></nav>
     <p class="disclaimer">Indicative matches. Not loan approval.</p>
   </section>
 </main>

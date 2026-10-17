@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let current=null,timer=null,processing=false;
+let current=null,timer=null,processing=false,matchCursor=null,matchHistory=[];
 function busy(value){processing=value;$('submit').disabled=value;$('submit').firstChild.textContent=value?'Processing… ':'Run matching ';}
 try{current=JSON.parse(sessionStorage.getItem('clickpe-batch'));}catch{}
 function message(text,error=false){$('message').hidden=!text;$('message').textContent=text;$('message').className=error?'error':'';}
@@ -53,22 +53,36 @@ function render(data){
   cell.appendChild(details);
   row.appendChild(cell);$('match-rows').appendChild(row);
  }
- $('preview').textContent='First '+data.matches.length;
+ const first=matchHistory.length*data.match_page_size+1,total=(data.metrics.conditional||0)+(data.metrics.checked_rules_passed||0);
+ $('preview').textContent=data.matches.length?first.toLocaleString()+'–'+(first+data.matches.length-1).toLocaleString()+' of '+total.toLocaleString():'0 matches';
+ $('match-pagination').hidden=!matchHistory.length&&!data.has_more_matches;
+ $('previous-matches').disabled=!matchHistory.length;$('next-matches').disabled=!data.has_more_matches;
+ if(data.matches.length){const last=data.matches[data.matches.length-1];$('next-matches').dataset.user=last.user_id;$('next-matches').dataset.product=last.product_id;}
  $('results').hidden=!data.matches.length;
  return complete||failed;
 }
 async function poll(){
  clearTimeout(timer);if(!current)return;
- try{const data=await request('/api/uploads/'+current.batch_id,{headers:{Authorization:'Bearer '+current.token}});const terminal=render(data);message('');if(!terminal)timer=setTimeout(poll,2000);}catch(error){message('Connection interrupted. Retrying…',true);timer=setTimeout(poll,3000);}
+ const batch=current,cursor=matchCursor;
+ const query=cursor?'?'+new URLSearchParams({after_user_id:cursor.user_id,after_product_id:cursor.product_id}):'';
+ try{const data=await request('/api/uploads/'+batch.batch_id+query,{headers:{Authorization:'Bearer '+batch.token}});if(current!==batch||matchCursor!==cursor)return;const terminal=render(data);message('');if(!terminal)timer=setTimeout(poll,2000);}catch(error){message('Connection interrupted. Retrying…',true);timer=setTimeout(poll,3000);}
 }
 $('csv').addEventListener('change',()=>{const file=$('csv').files[0];$('filename').textContent=file?file.name:'Choose a CSV';message('');});
 $('refresh').addEventListener('click',poll);
+$('next-matches').addEventListener('click',()=>{
+ matchHistory.push(matchCursor);matchCursor={user_id:$('next-matches').dataset.user,product_id:$('next-matches').dataset.product};
+ $('previous-matches').disabled=true;$('next-matches').disabled=true;poll();
+});
+$('previous-matches').addEventListener('click',()=>{
+ if(!matchHistory.length)return;matchCursor=matchHistory.pop();
+ $('previous-matches').disabled=true;$('next-matches').disabled=true;poll();
+});
 $('upload-form').addEventListener('submit',async event=>{
  event.preventDefault();const file=$('csv').files[0];if(!file)return;
  if(file.size>16*1024*1024){message('Choose a CSV no larger than 16 MiB.',true);return;}
- busy(true);$('upload-form').setAttribute('aria-busy','true');message('Preparing upload…');clearTimeout(timer);$('progress').hidden=true;$('results').hidden=true;
+ matchCursor=null;matchHistory=[];busy(true);$('upload-form').setAttribute('aria-busy','true');message('Preparing upload…');clearTimeout(timer);$('progress').hidden=true;$('results').hidden=true;
  try{
-  current=await request('/api/uploads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_name:file.name,size_bytes:file.size,use_demo_assumptions:$('demo').checked})});
+  current=await request('/api/uploads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_name:file.name,size_bytes:file.size})});
   sessionStorage.setItem('clickpe-batch',JSON.stringify(current));message('Uploading file…');
   const uploaded=await fetch(current.upload_url,{method:'PUT',headers:current.upload_headers,body:file});
   if(!uploaded.ok)throw new Error('Upload failed ('+uploaded.status+'). Start a new upload to retry.');

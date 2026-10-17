@@ -80,7 +80,7 @@ user_id,name,email,monthly_income,credit_score,employment_status,age
 
 Uploads are capped at 16 MiB. One invalid row rolls back all profiles and the outbox event; a sanitized failure summary remains. Existing batch IDs reuse their durable outcome. A corrected file needs a new upload/batch. Files and capabilities stay under ignored `tmp/` and browser session storage respectively; losing the capability means the browser cannot reopen that batch's status.
 
-The demo checkbox explicitly assumes Indian nationality and net monthly INR income only for the supplied sample dataset. It is frozen per run. Missing employer class, work tenure, loan term and other facts remain unknown.
+New runs always assume Indian nationality and net monthly INR income. These configured dataset assumptions are recorded with the relevant checks and frozen per run; there is no UI toggle. Explicit contradictory facts are not overwritten. Missing employer class, work tenure, loan term and other facts remain unknown.
 
 Stop services with `docker compose stop`; restart with `docker compose start --wait`. Named volumes preserve PostgreSQL and n8n data. `docker compose down -v` deletes those volumes. Migrations apply embedded, numbered SQL files transactionally and record checksums; add a new migration rather than editing an applied file.
 
@@ -103,6 +103,7 @@ Discovery uses source-specific HTTP/HTML extraction, not a universal scraper. Pr
 ## Matching and optimization
 
 - SQL removes only definite failures from mandatory, applicable, known rules. Unknown, preferred, conditional and conflicting criteria survive.
+- The UI pages through every stored match, 20 at a time, using the indexed `(run_id,user_id,product_id)` order and Previous/Next controls.
 - Results separate passed checks, missing applicant facts, source conflicts/conditions, preferences and explicitly unpublished criteria. An unpublished cutoff does not become a missing applicant fact.
 - n8n evaluates surviving pairs deterministically as `failed`, `conditional_candidate`, or `checked_rules_passed`, preserving reasons and outstanding requirements.
 - Each run freezes product versions. Each saved page freezes its assumption setting, evaluations, and cursor in one transaction. Replays do not duplicate results; stale worker claims cannot overwrite newer progress.

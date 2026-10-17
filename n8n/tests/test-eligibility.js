@@ -40,7 +40,7 @@ const nationality = {field:'nationality', operator:'equals', value:'Indian', cla
 assert.equal(status([nationality]), 'conditional_candidate');
 const assumed = single([nationality], {}, {use_demo_assumptions:true});
 assert.equal(assumed.status, 'checked_rules_passed');
-assert.match(assumed.passed_checks[0].assumptions[0].provenance, /supplied demo dataset/);
+assert.match(assumed.passed_checks[0].assumptions[0].provenance, /Configured dataset assumption/);
 assert.equal(status([nationality], {nationality:'Other'}, {use_demo_assumptions:true}), 'failed');
 const income = numericRule('monthly_income_paise', 'at_least', 3000000, {basis:'net_monthly_INR'});
 assert.equal(status([income]), 'conditional_candidate');
@@ -69,7 +69,7 @@ assert.equal(emptyResult.has_more, true);
 assert.deepEqual(emptyResult.evaluations, []);
 assert.throws(() => evaluate({candidates:[{...user,product_id:'missing',version_hash:'v1'}],products:[]}), /frozen product/);
 const validate = body => new Function('$json', node('Validate Page').parameters.jsCode)({body})[0].json;
-assert.equal(validate({run_id:'r'}).use_demo_assumptions, false);
+assert.equal(validate({run_id:'r'}).use_demo_assumptions, true);
 assert.throws(() => validate({run_id:'r',use_demo_assumptions:'true'}));
 
 const missingFact = single([numericRule('work_experience_years','at_least',2)]);
@@ -111,6 +111,10 @@ for (const changed of [
 const conflicted=single([{...sourceRule,conflict:{status:'unresolved',claims:[]}}]);
 assert.equal(conflicted.source_issues[0].issue_type,'source_conflict');
 assert.equal(conflicted.missing_facts.length,0);
+const previousVersion=evaluate({...interpretedPage,evaluator_version:'deterministic-v2'},{use_demo_assumptions:true});
+assert.equal(previousVersion.evaluator_version,'deterministic-v2');
+const oldNationality=evaluate({evaluator_version:'deterministic-v2',candidates:[{...user,product_id:'test',version_hash:'v1'}],products:[{product_id:'test',version_hash:'v1',rules:[nationality]}]},{use_demo_assumptions:true});
+assert.match(oldNationality.evaluations[0].passed_checks[0].assumptions[0].provenance,/supplied demo dataset/);
 const legacy=evaluate({...interpretedPage,evaluator_version:'deterministic-v1'});
 assert.equal(legacy.evaluator_version,'deterministic-v1');
 assert.equal(legacy.evaluations[0].missing_facts,undefined);
@@ -205,12 +209,15 @@ async function main() {
       }
     }
     const savePageSQL = node('Save Evaluated Page').parameters.query;
-    const createRun = async (id, ids) => {
+    const createRun = async (id, ids, legacyPolicy = true) => {
       await connection.none('INSERT INTO import_batches (batch_id) VALUES ($1)', [id]);
       await connection.none(`INSERT INTO import_users SELECT $1,user_id,name,email,monthly_income_paise,credit_score,employment_status,age FROM import_users WHERE batch_id='test-batch' AND user_id=ANY($2::text[])`, [id,ids]);
       await connection.none("UPDATE import_batches SET status='ingested',accepted_rows=$2,validated_rows=$2,finished_at=now() WHERE batch_id=$1", [id,ids.length]);
       await connection.none("INSERT INTO outbox_events (event_id,event_type,batch_id) VALUES ('users.ingested:' || $1,'users.ingested',$1)", [id]);
-      return (await connection.one("SELECT accept_matching_run('users.ingested:' || $1,$1) AS run_id", [id])).run_id;
+      const run=(await connection.one("SELECT accept_matching_run('users.ingested:' || $1,$1) AS run_id", [id])).run_id;
+      // Historical settings remain valid when resuming older runs.
+      if(legacyPolicy !== true)await connection.none('UPDATE matching_runs SET requested_demo_assumptions=$2 WHERE run_id=$1',[run,legacyPolicy]);
+      return run;
     };
     const evaluatedPage = async (id, after, size, demo) => evaluate(await connection.one(input.sql, [id,after,size]), {use_demo_assumptions:demo});
     const persist = async (page, after, size) => (await connection.one(savePageSQL, [JSON.stringify(page),after,size])).page.persistence;
@@ -220,6 +227,9 @@ async function main() {
       FROM matching_runs WHERE run_id=$1`, [id]);
     const ids = users.slice(0,21).map(u => u.user_id);
     const retryRun = await createRun('retry-batch',ids);
+    const wrongPolicy = await evaluatedPage(retryRun,null,7,false);
+    await assert.rejects(()=>persist(wrongPolicy,null,7),/Upload assumption setting conflicts/);
+    assert.equal((await state(retryRun)).pages_saved,0);
     const retryPage = await evaluatedPage(retryRun,null,7,true);
     assert.deepEqual(await persist(retryPage,null,7), {saved:true,duplicate:false,page_number:1});
     const savedState = await state(retryRun);
@@ -229,8 +239,8 @@ async function main() {
     assert.deepEqual(await persist(retryPage,null,7), {saved:true,duplicate:true,page_number:1});
     assert.deepEqual(await state(retryRun),savedState);
     assert.deepEqual((await connection.many('SELECT evaluation FROM match_evaluations WHERE run_id=$1 ORDER BY user_id,product_id', [retryRun])).map(row => row.evaluation),retryPage.evaluations);
-    await assert.rejects(() => persist({...retryPage,assumption_policy:'none'},null,7), /setting or evaluator version conflicts/);
-    await assert.rejects(() => persist({...retryPage,evaluator_version:'different-version'},null,7), /setting or evaluator version conflicts/);
+    await assert.rejects(() => persist({...retryPage,assumption_policy:'none'},null,7), /setting.*conflicts/);
+    await assert.rejects(() => persist({...retryPage,evaluator_version:'different-version'},null,7), /setting.*conflicts/);
     await assert.rejects(() => persist({...retryPage,unexpected_change:true},null,7), /Retry differs/);
     await assert.rejects(() => persist(retryPage,null,8), /Retry differs/);
     assert.deepEqual(await state(retryRun),savedState);
@@ -243,7 +253,7 @@ async function main() {
     const skipped = await evaluatedPage(retryRun,'u020',7,true);
     await assert.rejects(() => persist(skipped,'u020',7), /does not follow run progress/);
 
-    const rollbackRun = await createRun('rollback-batch',ids);
+    const rollbackRun = await createRun('rollback-batch',ids,null);
     const rollbackPage = await evaluatedPage(rollbackRun,null,7,true);
     const beforeFailure = await state(rollbackRun);
     await assert.rejects(() => persist({...rollbackPage,next_cursor:'u020'},null,7), /boundary or evaluation count mismatch/);
@@ -258,7 +268,7 @@ async function main() {
     assert.equal((await state(rollbackRun)).use_demo_assumptions,false);
 
     const badVersionRun = await createRun('bad-version',ids);
-    const badVersionPage = await evaluatedPage(badVersionRun,null,7,false);
+    const badVersionPage = await evaluatedPage(badVersionRun,null,7,true);
     badVersionPage.evaluations[0].version_hash='not-in-snapshot';
     badVersionPage.candidates[0].version_hash='not-in-snapshot';
     await assert.rejects(() => persist(badVersionPage,null,7), /foreign key constraint/);
@@ -266,7 +276,7 @@ async function main() {
     assert.equal((await state(badVersionRun)).use_demo_assumptions,null);
 
     await connection.one(saveSQL, [JSON.stringify({...products[0],product_id:'unsupported-unit',rules:[numericRule('age','at_least',120)]})]);
-    const emptyRun = await createRun('empty-page',['u000','u001','u036']);
+    const emptyRun = await createRun('empty-page',['u000','u001','u036'],false);
     const noSurvivors = await evaluatedPage(emptyRun,null,2,false);
     assert.equal(noSurvivors.candidate_count,0);
     assert.equal(noSurvivors.users_scanned,2);
@@ -278,7 +288,7 @@ async function main() {
     assert.equal(emptyState.evaluations,0);
     assert.equal(emptyState.use_demo_assumptions,false);
     const tail = await evaluatedPage(emptyRun,noSurvivors.next_cursor,2,false);
-    await assert.rejects(() => persist({...tail,assumption_policy:'supplied_demo_dataset'},noSurvivors.next_cursor,2), /setting or evaluator version conflicts/);
+    await assert.rejects(() => persist({...tail,assumption_policy:'supplied_demo_dataset'},noSurvivors.next_cursor,2), /setting.*conflicts/);
     await persist(tail,noSurvivors.next_cursor,2);
     const finished = await state(emptyRun);
     assert.equal(finished.pages_exhausted,true);
@@ -292,8 +302,9 @@ async function main() {
     const claim = async () => connection.any('SELECT * FROM claim_matching_page($1)',[workerRun]);
     const lease1 = (await claim())[0];
     assert.equal(lease1.after_user_id,null);
+    assert.equal(lease1.use_demo_assumptions,true);
     assert.deepEqual(await claim(),[]);
-    const workerPage = await evaluatedPage(workerRun,null,7,false);
+    const workerPage = await evaluatedPage(workerRun,null,7,true);
     await assert.rejects(() => persist(workerPage,null,7), /claimed by a worker/);
     await connection.none("UPDATE matching_runs SET claimed_until=now()-interval '1 second' WHERE run_id=$1",[workerRun]);
     const lease2 = (await claim())[0];
@@ -303,14 +314,14 @@ async function main() {
     await connection.one('SELECT save_evaluated_page($1,$2,$3,$4)',[JSON.stringify(workerPage),null,7,lease2.claim_token]);
     const resumed = (await claim())[0];
     assert.equal(resumed.after_user_id,workerPage.next_cursor);
-    const rest = await evaluatedPage(workerRun,resumed.after_user_id,250,false);
+    const rest = await evaluatedPage(workerRun,resumed.after_user_id,250,true);
     await connection.one('SELECT save_evaluated_page($1,$2,$3,$4)',[JSON.stringify(rest),resumed.after_user_id,250,resumed.claim_token]);
     assert.equal((await state(workerRun)).pages_exhausted,true);
     assert.deepEqual(await claim(),[]);
     const finalize = id => connection.one('SELECT finalize_matching_run($1) AS result',[id]).then(row => row.result);
     assert.equal((await finalize(retryRun)).finalized,false);
     const zeroRun = await createRun('zero-match',['u000','u001']);
-    await persist(await evaluatedPage(zeroRun,null,250,false),null,250);
+    await persist(await evaluatedPage(zeroRun,null,250,true),null,250);
     const zeroFinal = await finalize(zeroRun);
     assert.equal(zeroFinal.finalized,true);
     assert.equal(zeroFinal.matches_added,0);
@@ -319,7 +330,7 @@ async function main() {
     assert.equal((await connection.one('SELECT count(*)::int AS n FROM notification_dispatches WHERE run_id=$1',[zeroRun])).n,1);
     assert.equal((await finalize(zeroRun)).duplicate,true);
     const completionRun = await createRun('finalize-rollback',ids);
-    await persist(await evaluatedPage(completionRun,null,250,false),null,250);
+    await persist(await evaluatedPage(completionRun,null,250,true),null,250);
     await connection.none("ALTER TABLE notification_dispatches ADD CONSTRAINT test_finalize_failure CHECK (run_id<>'matching:finalize-rollback') NOT VALID");
     try {
       await assert.rejects(() => finalize(completionRun), /test_finalize_failure/);

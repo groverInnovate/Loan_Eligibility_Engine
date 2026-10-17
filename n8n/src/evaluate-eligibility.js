@@ -97,6 +97,9 @@ function evaluatePage(page, options) {
     const checks = [...evaluation.passed_checks, ...evaluation.failure_reasons, ...evaluation.outstanding_requirements, ...evaluation.preferences];
     for (const check of checks) {
       const rule = product.rules?.[check.rule_index];
+      if (page.evaluator_version !== 'deterministic-v2') {
+        for (const assumption of check.assumptions ?? []) assumption.provenance = 'Configured dataset assumption: Indian nationality and net monthly INR income';
+      }
       if (rule?.not_published === true && rule.classification === 'unknown' && rule.operator === 'unspecified' && rule.value === null && !['conflict','condition','unresolved_mapping'].some(key => key in rule)) {
         check.outcome = 'not_published';
         check.reason = rule.reason;
@@ -126,7 +129,7 @@ function evaluatePage(page, options) {
     evaluation.known_criteria_passed = evaluation.passed_checks.length > 0 && evaluation.failure_reasons.length === 0;
     evaluation.status = evaluation.failure_reasons.length ? 'failed' : evaluation.outstanding_requirements.length ? 'conditional_candidate' : 'checked_rules_passed';
   }
-  evaluated.evaluator_version = 'deterministic-v2';
+  evaluated.evaluator_version = page.evaluator_version === 'deterministic-v2' ? 'deterministic-v2' : 'deterministic-v3';
   evaluated.evaluation_counts = {failed:0,conditional_candidate:0,checked_rules_passed:0};
   for (const evaluation of evaluated.evaluations) evaluated.evaluation_counts[evaluation.status]++;
   return evaluated;

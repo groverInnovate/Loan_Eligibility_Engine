@@ -149,6 +149,94 @@ func TestUploadPipeline(t *testing.T) {
 	if issue["interpretation"].(map[string]any)["explanation"] != "Published claims disagree" {
 		t.Fatal("cached interpretation not exposed with source issue")
 	}
+	if _, err = pool.Exec(ctx, `INSERT INTO loan_products(product_id,lender,product_name,employment_scope,current_version_hash)
+ SELECT 'p'||lpad(n::text,2,'0'),'Test','Product '||n,'all','v1' FROM generate_series(1,22) n;
+ INSERT INTO product_rule_versions SELECT product_id,'v1','test',100,200,'[]','{}',now() FROM loan_products WHERE product_id<>'test'`); err != nil {
+		t.Fatal(err)
+	}
+	pagingID, pagingToken, pagingURL := create(false)
+	if code, _ := call("PUT", pagingURL, pagingToken, strings.NewReader(csv)); code != 202 {
+		t.Fatal("pagination fixture upload failed")
+	}
+	if attempted, err := s.ProcessOnce(ctx, config.ConnConfig.ConnString()); err != nil || !attempted {
+		t.Fatal("pagination fixture import failed")
+	}
+	if _, err = pool.Exec(ctx, `SELECT accept_matching_run('users.ingested:' || $1,$1)`, pagingID); err != nil {
+		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, `SELECT s.use_demo_assumptions AND r.requested_demo_assumptions FROM upload_sessions s JOIN matching_runs r USING(batch_id) WHERE batch_id=$1`, pagingID).Scan(&demo); err != nil || !demo {
+		t.Fatal("legacy client false disabled the configured assumptions")
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO matching_pages(run_id,page_number,after_user_id,next_user_id,page_size,users_scanned,candidate_count,has_more,payload_hash) VALUES('matching:' || $1,1,NULL,'u2',250,2,46,false,'test')`, pagingID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO match_evaluations(run_id,page_number,user_id,product_id,version_hash,evaluator_version,status,evaluation)
+ SELECT rp.run_id,1,u.user_id,rp.product_id,rp.version_hash,'deterministic-v3','checked_rules_passed',$2::jsonb FROM run_products rp JOIN matching_runs r USING(run_id) JOIN import_users u USING(batch_id) WHERE r.batch_id=$1`, pagingID, evaluation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO matches(match_id,run_id,user_id,product_id,version_hash,status,evaluation)
+ SELECT run_id||':'||user_id||':'||product_id,run_id,user_id,product_id,version_hash,status,evaluation FROM match_evaluations WHERE run_id='matching:' || $1`, pagingID); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/uploads/" + pagingID
+	seen := map[string]bool{}
+	var lastUser, lastProduct, previousPair string
+	for page := 0; page < 3; page++ {
+		cursor := ""
+		if page > 0 {
+			cursor = "?after_user_id=" + lastUser + "&after_product_id=" + lastProduct
+		}
+		code, result := call("GET", path+cursor, pagingToken, nil)
+		if code != 200 || result["match_page_size"] != float64(20) || result["has_more_matches"] != (page < 2) {
+			t.Fatalf("invalid pagination metadata on page %d: %v", page, result)
+		}
+		rows := result["matches"].([]any)
+		want := 20
+		if page == 2 {
+			want = 6
+		}
+		if len(rows) != want {
+			t.Fatalf("page %d: got %d matches, want %d", page, len(rows), want)
+		}
+		for _, row := range rows {
+			match := row.(map[string]any)
+			lastUser, lastProduct = match["user_id"].(string), match["product_id"].(string)
+			pair := lastUser + ":" + lastProduct
+			if seen[pair] || (previousPair != "" && pair <= previousPair) {
+				t.Fatal("pagination repeated or reordered a match")
+			}
+			seen[pair], previousPair = true, pair
+		}
+	}
+	if len(seen) != 46 {
+		t.Fatal("pagination skipped matches")
+	}
+	_, end := call("GET", path+"?after_user_id="+lastUser+"&after_product_id="+lastProduct, pagingToken, nil)
+	if len(end["matches"].([]any)) != 0 || end["has_more_matches"] != false {
+		t.Fatal("pagination did not terminate")
+	}
+	_, firstAgain := call("GET", path, pagingToken, nil)
+	if len(firstAgain["matches"].([]any)) != 20 || firstAgain["matches"].([]any)[0].(map[string]any)["product_id"] != "p01" {
+		t.Fatal("returning to the first page changed its results")
+	}
+	if code, _ := call("GET", path+"?after_user_id=u1", pagingToken, nil); code != 400 {
+		t.Fatal("partial cursor accepted")
+	}
+	if code, _ := call("GET", path+"?after_user_id=u1&after_product_id=p20", token, nil); code != 404 {
+		t.Fatal("pagination exposed another batch")
+	}
+	_, original := call("GET", "/api/uploads/"+id+"?after_user_id=u1&after_product_id=p20", token, nil)
+	if len(original["matches"].([]any)) != 1 {
+		t.Fatal("pagination mixed batch results")
+	}
+	omittedBody := strings.NewReader(`{"file_name":"defaults.csv"}`)
+	code, omitted := call("POST", "/api/uploads", "", omittedBody)
+	if code != 201 {
+		t.Fatal("upload without assumption setting rejected")
+	}
+	if err = pool.QueryRow(ctx, `SELECT use_demo_assumptions FROM upload_sessions WHERE batch_id=$1`, omitted["batch_id"]).Scan(&demo); err != nil || !demo {
+		t.Fatal("omitted assumption setting did not default to enabled")
+	}
 	badID, badToken, badURL := create(false)
 	if code, _ := call("PUT", badURL, badToken, strings.NewReader(csv+"u3,Bad,bad@example.com,30000,invalid,Salaried,30\n")); code != 202 {
 		t.Fatal("invalid file not queued")

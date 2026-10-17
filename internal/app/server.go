@@ -82,9 +82,9 @@ func (s *Server) Handler() http.Handler {
 }
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		FileName string `json:"file_name"`
-		UseDemo  bool   `json:"use_demo_assumptions"`
-		Size     int64  `json:"size_bytes"`
+		FileName   string `json:"file_name"`
+		LegacyDemo bool   `json:"use_demo_assumptions"`
+		Size       int64  `json:"size_bytes"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
@@ -107,7 +107,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if _, err := s.Pool.Exec(r.Context(), `INSERT INTO upload_sessions(batch_id,token_hash,file_name,use_demo_assumptions) VALUES($1,$2,$3,$4)`, id, hashToken(token), input.FileName, input.UseDemo); err != nil {
+	if _, err := s.Pool.Exec(r.Context(), `INSERT INTO upload_sessions(batch_id,token_hash,file_name,use_demo_assumptions) VALUES($1,$2,$3,$4)`, id, hashToken(token), input.FileName, true); err != nil {
 		fail(w, 503, "Database unavailable")
 		return
 	}
@@ -177,15 +177,22 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	id, token := s.authorized(r)
+	query := r.URL.Query()
+	afterUser, afterProduct := query.Get("after_user_id"), query.Get("after_product_id")
+	if query.Has("after_user_id") != query.Has("after_product_id") || (query.Has("after_user_id") && (afterUser == "" || afterProduct == "")) {
+		fail(w, 400, "Expected both match cursor fields")
+		return
+	}
 	var data []byte
 	err := s.Pool.QueryRow(r.Context(), `SELECT jsonb_build_object('batch_id',s.batch_id,'file_name',s.file_name,
  'upload_status',s.status,'ingestion_status',b.status,'accepted_rows',COALESCE(b.accepted_rows,0),'error',b.error_summary,
  'matching_status',m.status,'pages_saved',COALESCE(m.pages_saved,0),'metrics',COALESCE(m.metrics,'{}'::jsonb),
  'matching_progress',jsonb_build_object('users_scanned',COALESCE((SELECT sum(users_scanned) FROM matching_pages WHERE run_id=m.run_id),0),'pairs_considered',COALESCE((SELECT sum(users_scanned) FROM matching_pages WHERE run_id=m.run_id),0)*(SELECT count(*) FROM run_products WHERE run_id=m.run_id)),
  'notifications',COALESCE((SELECT jsonb_object_agg(status,n) FROM (SELECT status,count(*) AS n FROM notifications WHERE run_id=m.run_id GROUP BY status) counts),'{}'::jsonb),
- 'matches',COALESCE((SELECT jsonb_agg(to_jsonb(preview)) FROM (SELECT x.user_id,p.product_name,x.status,x.evaluation->'outstanding_requirements' AS outstanding_requirements,x.evaluation->'missing_facts' AS missing_facts,x.evaluation->'source_issues' AS source_issues,x.evaluation->'unpublished_criteria' AS unpublished_criteria,x.evaluation->'passed_checks' AS passed_checks,x.evaluation->'preferences' AS preferences,x.evaluation->'known_criteria_passed' AS known_criteria_passed FROM matches x JOIN loan_products p USING(product_id) WHERE x.run_id=m.run_id ORDER BY x.user_id,x.product_id LIMIT 20) preview),'[]'::jsonb))
+ 'match_page_size',20,'has_more_matches',EXISTS(SELECT 1 FROM matches x WHERE x.run_id=m.run_id AND (x.user_id,x.product_id)>($3,$4) ORDER BY x.user_id,x.product_id OFFSET 20 LIMIT 1),
+ 'matches',COALESCE((SELECT jsonb_agg(to_jsonb(preview)) FROM (SELECT x.user_id,x.product_id,p.product_name,x.status,x.evaluation->'outstanding_requirements' AS outstanding_requirements,x.evaluation->'missing_facts' AS missing_facts,x.evaluation->'source_issues' AS source_issues,x.evaluation->'unpublished_criteria' AS unpublished_criteria,x.evaluation->'passed_checks' AS passed_checks,x.evaluation->'preferences' AS preferences,x.evaluation->'known_criteria_passed' AS known_criteria_passed FROM matches x JOIN loan_products p USING(product_id) WHERE x.run_id=m.run_id AND (x.user_id,x.product_id)>($3,$4) ORDER BY x.user_id,x.product_id LIMIT 20) preview),'[]'::jsonb))
  FROM upload_sessions s LEFT JOIN import_batches b USING(batch_id) LEFT JOIN matching_runs m USING(batch_id)
- WHERE s.batch_id=$1 AND s.token_hash=$2`, id, token).Scan(&data)
+ WHERE s.batch_id=$1 AND s.token_hash=$2`, id, token, afterUser, afterProduct).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Upload not found")
 		return

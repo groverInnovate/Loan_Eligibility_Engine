@@ -40,7 +40,7 @@ WITH run AS MATERIALIZED (
         END END IS TRUE
     )
 )
-SELECT COALESCE((SELECT evaluator_version FROM run),'deterministic-v2') AS evaluator_version,
+SELECT COALESCE((SELECT evaluator_version FROM run),'deterministic-v3') AS evaluator_version,
     $1::text AS run_id,EXISTS(SELECT 1 FROM run) AS run_found,
     (SELECT max(user_id) FROM page) AS next_cursor,
     (SELECT count(*)>$3::integer FROM fetched) AS has_more,
