@@ -120,6 +120,18 @@ func TestUploadPipeline(t *testing.T) {
 	if err = pool.QueryRow(ctx, `SELECT requested_demo_assumptions FROM matching_runs WHERE batch_id=$1`, id).Scan(&demo); err != nil || !demo {
 		t.Fatal("upload policy lost")
 	}
+	_, beforePage := call("GET", "/api/uploads/"+id, token, nil)
+	if beforePage["matching_progress"].(map[string]any)["users_scanned"] != float64(0) {
+		t.Fatal("unprocessed run has progress")
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO matching_pages(run_id,page_number,after_user_id,next_user_id,page_size,users_scanned,candidate_count,has_more,payload_hash) VALUES('matching:' || $1,1,NULL,'u1',1,1,1,true,'test')`, id); err != nil {
+		t.Fatal(err)
+	}
+	_, duringPage := call("GET", "/api/uploads/"+id, token, nil)
+	progress := duringPage["matching_progress"].(map[string]any)
+	if progress["users_scanned"] != float64(1) || progress["pairs_considered"] != float64(1) {
+		t.Fatal("committed page progress not exposed")
+	}
 	badID, badToken, badURL := create(false)
 	if code, _ := call("PUT", badURL, badToken, strings.NewReader(csv+"u3,Bad,bad@example.com,30000,invalid,Salaried,30\n")); code != 202 {
 		t.Fatal("invalid file not queued")

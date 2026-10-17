@@ -29,6 +29,7 @@
     <div class="section-head"><div><h2 id="progress-title">Overview</h2><p id="batch"></p></div><button id="refresh" type="button" class="secondary" aria-label="Refresh status">Refresh</button></div>
     <ol class="stages" aria-label="Processing stages"><li id="stage-upload">Upload</li><li id="stage-import">Import</li><li id="stage-match">Match</li></ol>
     <div class="metrics"><div><strong id="users">0</strong><span>Profiles</span></div><div><strong id="pairs">0</strong><span>Pairs compared</span></div><div><strong id="survivors">0</strong><span>Potential matches</span></div></div>
+    <progress id="matching-progress" hidden value="0" max="100" aria-label="Matching progress"></progress>
     <p id="summary" role="status" aria-live="polite"></p>
   </section>
   <section id="results" hidden aria-labelledby="results-title">

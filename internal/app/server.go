@@ -181,6 +181,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	err := s.Pool.QueryRow(r.Context(), `SELECT jsonb_build_object('batch_id',s.batch_id,'file_name',s.file_name,
  'upload_status',s.status,'ingestion_status',b.status,'accepted_rows',COALESCE(b.accepted_rows,0),'error',b.error_summary,
  'matching_status',m.status,'pages_saved',COALESCE(m.pages_saved,0),'metrics',COALESCE(m.metrics,'{}'::jsonb),
+ 'matching_progress',jsonb_build_object('users_scanned',COALESCE((SELECT sum(users_scanned) FROM matching_pages WHERE run_id=m.run_id),0),'pairs_considered',COALESCE((SELECT sum(users_scanned) FROM matching_pages WHERE run_id=m.run_id),0)*(SELECT count(*) FROM run_products WHERE run_id=m.run_id)),
  'notifications',COALESCE((SELECT jsonb_object_agg(status,n) FROM (SELECT status,count(*) AS n FROM notifications WHERE run_id=m.run_id GROUP BY status) counts),'{}'::jsonb),
  'matches',COALESCE((SELECT jsonb_agg(to_jsonb(preview)) FROM (SELECT x.user_id,p.product_name,x.status,x.evaluation->'outstanding_requirements' AS outstanding_requirements FROM matches x JOIN loan_products p USING(product_id) WHERE x.run_id=m.run_id ORDER BY x.user_id,x.product_id LIMIT 20) preview),'[]'::jsonb))
  FROM upload_sessions s LEFT JOIN import_batches b USING(batch_id) LEFT JOIN matching_runs m USING(batch_id)
