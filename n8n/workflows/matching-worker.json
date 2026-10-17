@@ -35,6 +35,27 @@
       }
     },
     {
+      "id": "finalize-ready",
+      "name": "Finalize Ready Runs",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        120,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(jsonb_agg(finalize_matching_run(run_id)),'[]') AS finalizations FROM (SELECT run_id FROM matching_runs WHERE pages_exhausted AND status IN ('pending','processing') ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) ready;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "clickpeAppPostgres",
+          "name": "Clickpe application PostgreSQL"
+        }
+      }
+    },
+    {
       "id": "claim-page",
       "name": "Claim Page",
       "type": "n8n-nodes-base.postgres",
@@ -126,6 +147,29 @@
           "name": "Clickpe application PostgreSQL"
         }
       }
+    },
+    {
+      "id": "finalize-run",
+      "name": "Finalize Run",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT finalize_matching_run($1) AS finalization;",
+        "options": {
+          "queryReplacement": "={{ [$('Validate Page').first().json.run_id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "clickpeAppPostgres",
+          "name": "Clickpe application PostgreSQL"
+        }
+      }
     }
   ],
   "connections": {
@@ -133,7 +177,7 @@
       "main": [
         [
           {
-            "node": "Claim Page",
+            "node": "Finalize Ready Runs",
             "type": "main",
             "index": 0
           }
@@ -144,7 +188,7 @@
       "main": [
         [
           {
-            "node": "Claim Page",
+            "node": "Finalize Ready Runs",
             "type": "main",
             "index": 0
           }
@@ -189,6 +233,28 @@
         [
           {
             "node": "Save Evaluated Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalize Ready Runs": {
+      "main": [
+        [
+          {
+            "node": "Claim Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Evaluated Page": {
+      "main": [
+        [
+          {
+            "node": "Finalize Run",
             "type": "main",
             "index": 0
           }

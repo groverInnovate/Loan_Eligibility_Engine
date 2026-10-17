@@ -164,3 +164,13 @@ worker executions are not retained, avoiding large stored profile payloads.
 The ingestion webhook durably queues runs; the worker drains their pages.
 Exhausted runs await finalization. Manual page writes cannot bypass an active
 worker lease. Demo assumptions default false unless previously frozen.
+
+## Matching completion
+
+Migration 008 adds batch/run-scoped `matches` and `notification_dispatches`.
+Finalization verifies all users were scanned, saves conditional/checked candidates,
+records actual filtering metrics, marks the run complete, and queues notification
+preparation atomically. Replays create no duplicate matches or dispatches. A
+zero-match run still completes and queues preparation, which can produce no email.
+The worker finalizes its last page and also recovers exhausted unfinished runs.
+Cross-batch user merging is deferred; user identity remains batch-scoped.

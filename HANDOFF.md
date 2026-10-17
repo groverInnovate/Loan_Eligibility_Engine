@@ -19,7 +19,7 @@ First inspect the current repository state, summarize what is confirmed versus s
 
 ## Status at handoff
 
-- Latest (2026-10-17): automatic n8n worker now processes one 250-user page every five seconds. Migration 007 adds exclusive expiring claims and stale-worker fencing. Crashes resume from committed cursors; empty pages advance and exhausted runs stop. Claim/recovery, evaluator/persistence, Go tests and vet pass. Finalization, notifications, LLM, upload UI/API, and infrastructure deliverables remain pending. Commit/push each microtask; continue the user-authorized sequence.
+- Latest (2026-10-17): matching now finalizes atomically into matches, completed run metrics, and durable notification_dispatches (migration 008). Worker finalizes the last page and recovers exhausted runs. Replay/rollback/zero-match tests and Go/vet pass. LLM, SES, upload UI/API, infrastructure files, and final demonstration remain. Continue authorized microtasks, committing and pushing each.
 
 - Latest completed microtask: local transactional PostgreSQL persistence in
   `internal/ingestion/import.go`, migration 001 in `internal/database/`, and

@@ -264,6 +264,30 @@ async function main() {
     await connection.one('SELECT save_evaluated_page($1,$2,$3,$4)',[JSON.stringify(rest),resumed.after_user_id,250,resumed.claim_token]);
     assert.equal((await state(workerRun)).pages_exhausted,true);
     assert.deepEqual(await claim(),[]);
+    const finalize = id => connection.one('SELECT finalize_matching_run($1) AS result',[id]).then(row => row.result);
+    assert.equal((await finalize(retryRun)).finalized,false);
+    const zeroRun = await createRun('zero-match',['u000','u001']);
+    await persist(await evaluatedPage(zeroRun,null,250,false),null,250);
+    const zeroFinal = await finalize(zeroRun);
+    assert.equal(zeroFinal.finalized,true);
+    assert.equal(zeroFinal.matches_added,0);
+    assert.equal(zeroFinal.metrics.users_scanned,2);
+    assert.equal(zeroFinal.metrics.pairs_considered,8);
+    assert.equal((await connection.one('SELECT count(*)::int AS n FROM notification_dispatches WHERE run_id=$1',[zeroRun])).n,1);
+    assert.equal((await finalize(zeroRun)).duplicate,true);
+    const completionRun = await createRun('finalize-rollback',ids);
+    await persist(await evaluatedPage(completionRun,null,250,false),null,250);
+    await connection.none("ALTER TABLE notification_dispatches ADD CONSTRAINT test_finalize_failure CHECK (run_id<>'matching:finalize-rollback') NOT VALID");
+    try {
+      await assert.rejects(() => finalize(completionRun), /test_finalize_failure/);
+      assert.equal((await connection.one('SELECT count(*)::int AS n FROM matches WHERE run_id=$1',[completionRun])).n,0);
+      assert.equal((await connection.one('SELECT status FROM matching_runs WHERE run_id=$1',[completionRun])).status,'pending');
+    } finally {await connection.none('ALTER TABLE notification_dispatches DROP CONSTRAINT test_finalize_failure');}
+    const completion = await finalize(completionRun);
+    assert.ok(completion.matches_added>0);
+    assert.equal((await finalize(completionRun)).duplicate,true);
+    assert.equal((await connection.one('SELECT count(*)::int AS n FROM matches WHERE run_id=$1',[completionRun])).n,completion.matches_added);
+    console.log('Finalization tests passed: atomic matches/completion/notification intent, replay, unfinished runs, rollback, and zero matches.');
     console.log('Worker tests passed: exclusive claims, expiry recovery, stale-worker fencing, saved-cursor resume, and exhausted-run exclusion.');
     console.log('Page persistence tests passed: duplicate/old retries, frozen settings/version, rollback after result inserts, snapshot FK, ordered progress, empty survivors, and terminal pages.');
     console.log('Eligibility tests passed: boundaries, missing facts, preferences, conflicts, explicit demo assumptions, repeat determinism, empty pages, and SQL consistency across 132 users / 528 synthetic pairs.');
