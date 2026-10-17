@@ -27,20 +27,43 @@ flowchart LR
 
 Locally, filesystem storage and a durable database queue replace S3/SQS. Upload and import are separate operations; closing the browser does not interrupt the worker. The cloud browser uploads directly to S3, so CSV bytes never pass through API Gateway.
 
+## Repository layout
+
+```text
+cmd/                  Go entry points: local CLI/server and AWS Lambdas
+internal/
+  app/                Upload API, background importer and embedded UI
+  cloud/              AWS storage and event adapters
+  database/           Migration runner, SQL migrations and database tests
+  ingestion/          CSV validation, transactional imports and event handlers
+  relay/              Outbox delivery to n8n
+n8n/
+  src/                JavaScript used by workflow Code nodes
+  sql/                Workflow SQL queries
+  workflows/          Importable n8n workflow exports
+  tests/              Workflow tests and archived HTML fixtures
+scripts/              Setup, workflow import, test and build commands
+docker/               PostgreSQL database initialization
+```
+
+Root configuration includes the Go module, local/cloud Compose files, Lambda deployment configuration and `.env.example`. Tests stay beside Go packages; workflow tests live under `n8n/tests/`. Workflow exports embed their Code/SQL nodes; update the corresponding source files together with exports. Discovery and eligibility tests check the extractor, evaluator and pre-filter copies they exercise.
+
 ## Run locally
 
 Prerequisites: Go 1.27+, Python 3, Docker Desktop/Engine with Compose, Git. Default ports: PostgreSQL 5432, n8n 5678, UI/API 8080. These are loopback-only.
 
 ```sh
 python3 scripts/setup-local.py
-# Follow LOCAL_SETUP.md to start Compose and create the n8n owner account.
-docker compose up -d
+docker compose up -d --wait --wait-timeout 180
+# Open http://localhost:5678 and create the n8n owner account before continuing.
 python3 scripts/local-go.py run ./cmd/clickpe migrate
 python3 scripts/setup-n8n.py
 python3 scripts/run-discovery.py clickpeIciciDiscovery
 python3 scripts/run-discovery.py clickpeBajajDiscovery
 python3 scripts/run-discovery.py clickpeHdfcDiscovery
 ```
+
+The setup command creates a private `.env` once and refuses to overwrite it. Compose initializes separate application (`clickpe`) and n8n databases with separate roles. Go connects through `127.0.0.1:5432`; workflow credentials connect through the Compose service `postgres`. Keep `N8N_ENCRYPTION_KEY` stable because it encrypts saved n8n credentials. Setup imports and publishes workflows, then briefly restarts n8n.
 
 In separate terminals:
 
@@ -59,6 +82,8 @@ Uploads are capped at 16 MiB. One invalid row rolls back all profiles and the ou
 
 The demo checkbox explicitly assumes Indian nationality and net monthly INR income only for the supplied sample dataset. It is frozen per run. Missing employer class, work tenure, loan term and other facts remain unknown.
 
+Stop services with `docker compose stop`; restart with `docker compose start --wait`. Named volumes preserve PostgreSQL and n8n data. `docker compose down -v` deletes those volumes. Migrations apply embedded, numbered SQL files transactionally and record checksums; add a new migration rather than editing an applied file.
+
 ## Workflows and evidence
 
 Import/publish scripts keep the JSON exports in `n8n/workflows/` synchronized with local n8n. Credentials are imported privately and encrypted with `N8N_ENCRYPTION_KEY`; never export decrypted credentials into Git.
@@ -73,7 +98,7 @@ Import/publish scripts keep the JSON exports in `n8n/workflows/` synchronized wi
 | Prepare notification digests | Every 5 seconds; manual | Freeze one digest per run/profile and unique match membership |
 | Send notifications | Every 5 seconds; manual | Send explicitly released controlled jobs through the SES node |
 
-Discovery uses source-specific HTTP/HTML extraction, not a universal scraper. Product/version keys and hashes make repeat runs idempotent. Missing sections fail validation rather than replacing a good version with incomplete rules. HDFC uses all three inspected pages and preserves its conflicting income thresholds. Bajaj's upper age applies at maturity, requiring a requested term; employment mapping remains conditional. ICICI's preferred credit score is not a mandatory exclusion. See `WORKFLOW_A_SOURCE_RESEARCH.md` for captured source reasoning.
+Discovery uses source-specific HTTP/HTML extraction, not a universal scraper. Product/version keys and hashes make repeat runs idempotent. Missing sections fail validation rather than replacing a good version with incomplete rules. HDFC uses all three inspected pages and preserves its conflicting income thresholds. Bajaj's upper age applies at maturity, requiring a requested term; employment mapping remains conditional. ICICI's preferred credit score is not a mandatory exclusion. Source URLs and excerpts are retained with product versions; archived HTML fixtures are in `n8n/tests/fixtures/`.
 
 ## Matching and optimization
 
@@ -130,4 +155,4 @@ For a smaller deployment, the UI is served through the same HTTP API Lambda, rep
 
 Teardown retains the S3 bucket and snapshots the database to avoid silent data loss; those retained resources may continue to cost money. Remove them deliberately after preserving required evidence. EC2 n8n data/encryption keys need backups. There is no automatic HA, global identity merge, authentication for a public multi-user product, or demonstrated large-scale throughput benchmark.
 
-For design history and the concise local setup, see `ARCHITECTURE.md`, `PROJECT_DECISIONS.md`, and `LOCAL_SETUP.md`. The final walkthrough should show the uploaded batch, n8n nodes, SQL pruning metrics, preserved conflicts, a duplicate replay, and the actual received SES digest. Repository collaborator invitations, video recording and submission require the candidate's final actions.
+The final walkthrough should show the uploaded batch, n8n nodes, SQL pruning metrics, preserved conflicts, a duplicate replay, and the actual received SES digest. Repository collaborator invitations, video recording and submission require the candidate's final actions.

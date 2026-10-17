@@ -5,7 +5,7 @@
 backups/
 tmp/
 /offline-resources/
-
+/local-notes/
 
 .serverless/
 __pycache__/
