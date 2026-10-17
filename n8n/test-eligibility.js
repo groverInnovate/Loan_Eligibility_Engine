@@ -245,6 +245,26 @@ async function main() {
     assert.deepEqual(await state(emptyRun),finished);
     const unknown = await evaluatedPage('unknown-run',null,2,false);
     assert.deepEqual(await persist(unknown,null,2), {saved:false,reason:'unknown_run'});
+    const workerRun = await createRun('worker-batch',ids);
+    const claim = async () => connection.any('SELECT * FROM claim_matching_page($1)',[workerRun]);
+    const lease1 = (await claim())[0];
+    assert.equal(lease1.after_user_id,null);
+    assert.deepEqual(await claim(),[]);
+    const workerPage = await evaluatedPage(workerRun,null,7,false);
+    await assert.rejects(() => persist(workerPage,null,7), /claimed by a worker/);
+    await connection.none("UPDATE matching_runs SET claimed_until=now()-interval '1 second' WHERE run_id=$1",[workerRun]);
+    const lease2 = (await claim())[0];
+    assert.notEqual(lease2.claim_token,lease1.claim_token);
+    await assert.rejects(() => connection.one('SELECT save_evaluated_page($1,$2,$3,$4)',[JSON.stringify(workerPage),null,7,lease1.claim_token]), /expired or replaced/);
+    assert.equal((await state(workerRun)).pages_saved,0);
+    await connection.one('SELECT save_evaluated_page($1,$2,$3,$4)',[JSON.stringify(workerPage),null,7,lease2.claim_token]);
+    const resumed = (await claim())[0];
+    assert.equal(resumed.after_user_id,workerPage.next_cursor);
+    const rest = await evaluatedPage(workerRun,resumed.after_user_id,250,false);
+    await connection.one('SELECT save_evaluated_page($1,$2,$3,$4)',[JSON.stringify(rest),resumed.after_user_id,250,resumed.claim_token]);
+    assert.equal((await state(workerRun)).pages_exhausted,true);
+    assert.deepEqual(await claim(),[]);
+    console.log('Worker tests passed: exclusive claims, expiry recovery, stale-worker fencing, saved-cursor resume, and exhausted-run exclusion.');
     console.log('Page persistence tests passed: duplicate/old retries, frozen settings/version, rollback after result inserts, snapshot FK, ordered progress, empty survivors, and terminal pages.');
     console.log('Eligibility tests passed: boundaries, missing facts, preferences, conflicts, explicit demo assumptions, repeat determinism, empty pages, and SQL consistency across 132 users / 528 synthetic pairs.');
   } finally {

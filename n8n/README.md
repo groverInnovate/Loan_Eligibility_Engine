@@ -153,3 +153,14 @@ completion/notification microtask. Automatic processing and recovery are deferre
 
 `python3 scripts/test-eligibility.py` also checks duplicate/old retries, conflicting
 settings, snapshot references, rollback after result inserts, and empty pages.
+
+## Automatic matching worker
+
+`Clickpe - Matching Worker` polls every five seconds and handles one 250-user
+page per execution. Migration 007 adds 60-second run leases. Saves check the
+claim token and expiry, then release the lease with the checkpoint. A crashed
+execution is reclaimed after expiry and resumes from the saved cursor. Successful
+worker executions are not retained, avoiding large stored profile payloads.
+The ingestion webhook durably queues runs; the worker drains their pages.
+Exhausted runs await finalization. Manual page writes cannot bypass an active
+worker lease. Demo assumptions default false unless previously frozen.

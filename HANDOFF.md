@@ -19,7 +19,7 @@ First inspect the current repository state, summarize what is confirmed versus s
 
 ## Status at handoff
 
-- Latest (2026-10-17): evaluated pages now save atomically in the n8n page workflow. Migration 006 adds matching_pages, match_evaluations, and run policy/progress. First save freezes assumptions/evaluator version; identical retries reuse saved rows without rewinding. Sequential cursor checks prevent skipped pages; empty survivors advance. Tests cover duplicates, conflicting settings, late rollback, snapshot FK, empty/terminal pages, evaluator/SQL/Go regressions; vet passes. Run status stays pending; pages_exhausted is not final completion. Automatic processing, recovery, final matches, notifications, freshness, and LLM remain pending. See n8n/README.md; commit/push each microtask and stop for review.
+- Latest (2026-10-17): automatic n8n worker now processes one 250-user page every five seconds. Migration 007 adds exclusive expiring claims and stale-worker fencing. Crashes resume from committed cursors; empty pages advance and exhausted runs stop. Claim/recovery, evaluator/persistence, Go tests and vet pass. Finalization, notifications, LLM, upload UI/API, and infrastructure deliverables remain pending. Commit/push each microtask; continue the user-authorized sequence.
 
 - Latest completed microtask: local transactional PostgreSQL persistence in
   `internal/ingestion/import.go`, migration 001 in `internal/database/`, and
