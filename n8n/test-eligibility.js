@@ -287,6 +287,38 @@ async function main() {
     assert.ok(completion.matches_added>0);
     assert.equal((await finalize(completionRun)).duplicate,true);
     assert.equal((await connection.one('SELECT count(*)::int AS n FROM matches WHERE run_id=$1',[completionRun])).n,completion.matches_added);
+    const interpretationNode = name => input.interpretation_workflow.nodes.find(n => n.name===name);
+    const prepare = source => new Function('$json',interpretationNode('Prepare Interpretation').parameters.jsCode)(source)[0].json;
+    const validate = (response,source) => new Function('$json','$',interpretationNode('Validate Interpretation').parameters.jsCode)(response,()=>({first:()=>({json:source})}))[0].json;
+    const claimInterpretation = () => connection.any(interpretationNode('Claim Interpretation').parameters.query);
+    const interpretedProducts = new Set();
+    for (let i=0;i<3;i++) {
+      const claimed=(await claimInterpretation())[0];
+      assert.ok(claimed);
+      assert.ok(!interpretedProducts.has(claimed.product_id));
+      interpretedProducts.add(claimed.product_id);
+      const prepared=prepare(claimed);
+      const interpretations=prepared.selected.map(rule=>({rule_index:rule.rule_index,classification:rule.classification,explanation:'Source wording retains its stated scope.',evidence_excerpt:rule.evidence?.excerpt ?? rule.conflict.claims[0].evidence.excerpt,unresolved:rule.classification==='conditional'||!!rule.conflict}));
+      const response={choices:[{message:{content:JSON.stringify({interpretations})}}],usage:{prompt_tokens:100,completion_tokens:50}};
+      const checked=validate(response,prepared);
+      assert.equal(checked.status,'validated');
+      const bad=structuredClone(response);
+      const changed=structuredClone(interpretations);changed[0].classification='mandatory';changed[0].evidence_excerpt='Invented source quote';
+      bad.choices[0].message.content=JSON.stringify({interpretations:changed});
+      assert.equal(validate(bad,prepared).status,'review_required');
+      if (prepared.selected.some(rule=>rule.conflict)) {
+        const lost=structuredClone(interpretations);lost[0].unresolved=false;
+        assert.equal(validate({choices:[{message:{content:JSON.stringify({interpretations:lost})}}]},prepared).status,'review_required');
+      }
+      await connection.one(interpretationNode('Cache Interpretation').parameters.query,[checked.product_id,checked.version_hash,checked.model,checked.prompt_version,checked.schema_version,checked.claim_token,checked.status,JSON.stringify(checked.result),JSON.stringify(checked.usage),checked.error]);
+    }
+    assert.deepEqual(await claimInterpretation(),[]);
+    await connection.one(saveSQL,[JSON.stringify({...products[0],extractor_version:'test-new-source-version'})]);
+    const changedInterpretation=(await claimInterpretation())[0];
+    assert.equal(changedInterpretation.product_id,products[0].product_id);
+    assert.equal(changedInterpretation.attempt_count,1);
+    assert.equal(validate({error:'Unavailable'},prepare(changedInterpretation)).status,'failed');
+    console.log('LLM fixture tests passed: schema/evidence validation, conflict preservation, no per-user calls, version cache hits/invalidation, and safe gateway failure. No paid requests made.');
     console.log('Finalization tests passed: atomic matches/completion/notification intent, replay, unfinished runs, rollback, and zero matches.');
     console.log('Worker tests passed: exclusive claims, expiry recovery, stale-worker fencing, saved-cursor resume, and exhausted-run exclusion.');
     console.log('Page persistence tests passed: duplicate/old retries, frozen settings/version, rollback after result inserts, snapshot FK, ordered progress, empty survivors, and terminal pages.');

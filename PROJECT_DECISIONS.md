@@ -10,7 +10,7 @@ Update it as the user resolves doubts or makes decisions. Keep confirmed decisio
 
 Current phase: microtask implementation. Local ingestion, reliable n8n handoff, three-lender discovery, matching snapshots, SQL candidate paging, deterministic evaluation, and transactional page saving are implemented. Automatic batch matching, final match/notification dispatch, LLM interpretation, and AWS deployment remain pending.
 
-Latest microtask (2026-10-17): matching now finalizes atomically into matches, completed run metrics, and durable notification_dispatches (migration 008). Worker finalizes the last page and recovers exhausted runs. Replay/rollback/zero-match tests and Go/vet pass. LLM, SES, upload UI/API, infrastructure files, and final demonstration remain. Continue authorized microtasks, committing and pushing each.
+Latest microtask (2026-10-17): cached source-interpretation workflow implemented with Vercel structured output, evidence/classification guards, bounded attempts, and model/prompt/schema/version cache (migration 009). Fixture tests pass without paid calls. Live verification/publishing awaits AI_GATEWAY_API_KEY in ignored .env. Automatic matching/finalization are live. Continue SES, UI/API, infrastructure, and demonstration; user has AWS account but SES setup pending. Commit/push each microtask.
 
 
 End-to-end architecture proposal: [ARCHITECTURE.md](ARCHITECTURE.md). Read alongside this record before coding.

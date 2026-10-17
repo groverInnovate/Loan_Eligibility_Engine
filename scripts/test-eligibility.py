@@ -14,6 +14,7 @@ payload = {
     "migrations": [p.read_text() for p in sorted((root / "internal/database/migrations").glob("*.sql"))],
     "password": settings["APP_DB_PASSWORD"],
     "sources": [],
+    "interpretation_workflow": json.loads((root / "n8n/workflows/source-interpretation.json").read_text()),
 }
 for lender in ("icici", "hdfc", "bajaj"):
     source = {

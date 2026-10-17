@@ -23,6 +23,10 @@ credentials = [
      "data": {"name": "X-Clickpe-Token", "value": settings["RELAY_WEBHOOK_TOKEN"]}},
 ]
 
+if settings.get("AI_GATEWAY_API_KEY"):
+    credentials.append({"id":"clickpeAiGateway","name":"Clickpe AI Gateway","type":"httpHeaderAuth",
+                        "data":{"name":"Authorization","value":"Bearer " + settings["AI_GATEWAY_API_KEY"]}})
+
 def n8n(*args, payload=None):
     subprocess.run(["docker", "compose", "exec", "-T", "n8n", "n8n", *args],
                    input=payload, cwd=root, check=True)
@@ -32,6 +36,9 @@ workflows = [root / name for name in sys.argv[1:]] or sorted((root / "n8n/workfl
 for path in workflows:
     workflow = json.loads(path.read_text())
     n8n("import:workflow", "--input=/dev/stdin", payload=path.read_bytes())
+    if workflow["id"] == "clickpeSourceInterpretation" and not settings.get("AI_GATEWAY_API_KEY"):
+        print("Source interpretation imported but not published: configure AI_GATEWAY_API_KEY.")
+        continue
     n8n("publish:workflow", "--id=" + workflow["id"])
 subprocess.run(["docker", "compose", "restart", "n8n"], cwd=root, check=True)
 print("Workflows published. Wait for n8n readiness before calling their webhooks.")

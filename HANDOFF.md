@@ -19,7 +19,7 @@ First inspect the current repository state, summarize what is confirmed versus s
 
 ## Status at handoff
 
-- Latest (2026-10-17): matching now finalizes atomically into matches, completed run metrics, and durable notification_dispatches (migration 008). Worker finalizes the last page and recovers exhausted runs. Replay/rollback/zero-match tests and Go/vet pass. LLM, SES, upload UI/API, infrastructure files, and final demonstration remain. Continue authorized microtasks, committing and pushing each.
+- Latest (2026-10-17): cached source-interpretation workflow implemented with Vercel structured output, evidence/classification guards, bounded attempts, and model/prompt/schema/version cache (migration 009). Fixture tests pass without paid calls. Live verification/publishing awaits AI_GATEWAY_API_KEY in ignored .env. Automatic matching/finalization are live. Continue SES, UI/API, infrastructure, and demonstration; user has AWS account but SES setup pending. Commit/push each microtask.
 
 - Latest completed microtask: local transactional PostgreSQL persistence in
   `internal/ingestion/import.go`, migration 001 in `internal/database/`, and

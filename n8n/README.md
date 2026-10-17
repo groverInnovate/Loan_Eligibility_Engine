@@ -174,3 +174,21 @@ preparation atomically. Replays create no duplicate matches or dispatches. A
 zero-match run still completes and queues preparation, which can produce no email.
 The worker finalizes its last page and also recovers exhausted unfinished runs.
 Cross-batch user merging is deferred; user identity remains batch-scoped.
+
+## Cached source interpretation
+
+`Clickpe - Cached Source Interpretation` uses Vercel AI Gateway for conditional
+and preferred source wording, never user profiles. Set AI_GATEWAY_API_KEY privately
+in `.env`, then import the workflow with setup-n8n.py. Without a key it imports
+but stays unpublished. Default model: openai/gpt-4.1-mini, verified in the gateway
+catalog. The request caps output at 1200 tokens; attempts are limited to three
+per model/prompt/schema/product version. Successful/review-required responses are
+reused. Cache records track token usage; failed requests retry only after expiry.
+
+Strict structured output and local evidence/classification checks reject invented
+quotes and promotions of unresolved conditions. Interpretation is advisory source
+validation; it cannot overwrite deterministic rules, fill personal facts, or
+resolve genuine conflicts. Cached source findings are inspectable alongside
+immutable rule versions; they are not per-pair model decisions.
+API contract: https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions/structured-outputs
+Fixture tests run through test-eligibility.py; live API verification awaits the key.
