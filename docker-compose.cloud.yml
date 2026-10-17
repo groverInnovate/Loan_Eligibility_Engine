@@ -1,0 +1,42 @@
+name: clickpe-cloud
+services:
+  n8n:
+    image: n8nio/n8n:2.43.7
+    restart: unless-stopped
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: ${APP_DB_HOST:?Set the private RDS hostname}
+      DB_POSTGRESDB_PORT: '5432'
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: n8n_service
+      DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD:?Set the separate n8n password}
+      DB_POSTGRESDB_SSL_ENABLED: 'true'
+      DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED: 'true'
+      NODE_EXTRA_CA_CERTS: /etc/ssl/rds.pem
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Preserve this key}
+      N8N_HOST: localhost
+      N8N_PROTOCOL: http
+      N8N_EDITOR_BASE_URL: http://localhost:5678/
+      WEBHOOK_URL: http://localhost:5678/
+      GENERIC_TIMEZONE: Asia/Kolkata
+      TZ: Asia/Kolkata
+      N8N_DIAGNOSTICS_ENABLED: 'false'
+      EXECUTIONS_DATA_PRUNE: 'true'
+      EXECUTIONS_DATA_MAX_AGE: '168'
+    ports: ['127.0.0.1:5678:5678']
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./tmp/rds.pem:/etc/ssl/rds.pem:ro
+  relay:
+    image: alpine:3.23
+    restart: unless-stopped
+    entrypoint: [/app/clickpe, relay]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set the application RDS URL with TLS}
+      RELAY_WEBHOOK_URL: http://n8n:5678/webhook/clickpe-ingestion-receipt
+      RELAY_WEBHOOK_TOKEN: ${RELAY_WEBHOOK_TOKEN:?Set the shared webhook token}
+    volumes:
+      - ./tmp/build/clickpe:/app/clickpe:ro
+      - ./tmp/rds.pem:/etc/ssl/rds.pem:ro
+volumes:
+  n8n_data:

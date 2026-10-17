@@ -25,8 +25,10 @@ var assets embed.FS
 const MaxUpload = 16 << 20
 
 type Server struct {
-	Pool *pgxpool.Pool
-	Root string
+	Pool         *pgxpool.Pool
+	Root         string
+	SignUpload   func(context.Context, string, int64) (string, map[string]string, error)
+	UploadOrigin string
 }
 
 func hashToken(token string) string {
@@ -70,7 +72,7 @@ func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' "+s.UploadOrigin+"; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
 		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host && origin != "https://"+r.Host {
 			fail(w, 403, "Origin is not allowed")
 			return
@@ -82,6 +84,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		FileName string `json:"file_name"`
 		UseDemo  bool   `json:"use_demo_assumptions"`
+		Size     int64  `json:"size_bytes"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
@@ -89,18 +92,36 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Choose a CSV file")
 		return
 	}
+	if s.SignUpload != nil && (input.Size <= 0 || input.Size > MaxUpload) {
+		fail(w, 400, "Choose a nonempty CSV no larger than 16 MiB")
+		return
+	}
 	id, token := rand.Text(), rand.Text()
+	uploadURL := "/api/uploads/" + id + "/file"
+	headers := map[string]string{"Content-Type": "text/csv", "Authorization": "Bearer " + token}
+	if s.SignUpload != nil {
+		var err error
+		uploadURL, headers, err = s.SignUpload(r.Context(), id, input.Size)
+		if err != nil {
+			fail(w, 503, "Upload signing unavailable")
+			return
+		}
+	}
 	if _, err := s.Pool.Exec(r.Context(), `INSERT INTO upload_sessions(batch_id,token_hash,file_name,use_demo_assumptions) VALUES($1,$2,$3,$4)`, id, hashToken(token), input.FileName, input.UseDemo); err != nil {
 		fail(w, 503, "Database unavailable")
 		return
 	}
-	respond(w, 201, map[string]any{"batch_id": id, "token": token, "upload_url": "/api/uploads/" + id + "/file", "max_bytes": MaxUpload})
+	respond(w, 201, map[string]any{"batch_id": id, "token": token, "upload_url": uploadURL, "upload_headers": headers, "max_bytes": MaxUpload})
 }
 func (s *Server) authorized(r *http.Request) (string, string) {
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	return r.PathValue("id"), hashToken(token)
 }
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	if s.SignUpload != nil {
+		fail(w, 405, "Upload directly to the signed S3 URL")
+		return
+	}
 	id, token := s.authorized(r)
 	ctx := r.Context()
 	tx, err := s.Pool.Begin(ctx)

@@ -1,0 +1,304 @@
+service: clickpe-loan-engine
+frameworkVersion: '4'
+provider:
+  name: aws
+  runtime: provided.al2023
+  architecture: arm64
+  region: ${opt:region, 'ap-southeast-2'}
+  stage: ${opt:stage, 'demo'}
+  timeout: 120
+  memorySize: 512
+  logRetentionInDays: 7
+  stackParameters:
+    - ParameterKey: MasterPassword
+      ParameterValue: ${env:RDS_MASTER_PASSWORD}
+    - ParameterKey: AppPassword
+      ParameterValue: ${env:APP_DB_PASSWORD}
+    - ParameterKey: DeveloperCIDR
+      ParameterValue: ${env:DEVELOPER_CIDR}
+    - ParameterKey: SSHKeyName
+      ParameterValue: ${env:SSH_KEY_NAME}
+  httpApi:
+    payload: '2.0'
+  vpc:
+    securityGroupIds: [!Ref LambdaSecurityGroup]
+    subnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+  environment:
+    UPLOAD_BUCKET: !Ref UploadBucket
+    DATABASE_URL:
+      Fn::Join:
+        - ''
+        - - 'postgres://clickpe_app:'
+          - !Ref AppPassword
+          - '@'
+          - !GetAtt Database.Endpoint.Address
+          - ':5432/clickpe?sslmode=verify-full&sslrootcert=/var/task/rds.pem'
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action: [s3:PutObject, s3:GetObjectVersion]
+          Resource: !Sub '${UploadBucket.Arn}/incoming/*'
+package:
+  individually: true
+functions:
+  api:
+    handler: bootstrap
+    timeout: 15
+    reservedConcurrency: 2
+    package:
+      artifact: tmp/build/api.zip
+    events:
+      - httpApi: '*'
+  ingest:
+    handler: bootstrap
+    reservedConcurrency: 2
+    package:
+      artifact: tmp/build/ingest.zip
+    events:
+      - sqs:
+          arn: !GetAtt IngestionQueue.Arn
+          batchSize: 1
+          maximumConcurrency: 2
+          functionResponseType: ReportBatchItemFailures
+resources:
+  Parameters:
+    MasterPassword:
+      Type: String
+      NoEcho: true
+      MinLength: 24
+      MaxLength: 64
+      AllowedPattern: '[A-Za-z0-9]+'
+    AppPassword:
+      Type: String
+      NoEcho: true
+      MinLength: 24
+      MaxLength: 64
+      AllowedPattern: '[A-Za-z0-9]+'
+    DeveloperCIDR:
+      Type: String
+      Default: '127.0.0.1/32'
+      Description: Your public IPv4 /32 for SSH; default grants no useful remote access.
+    SSHKeyName:
+      Type: AWS::EC2::KeyPair::KeyName
+    LinuxAMI:
+      Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+      Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+  Resources:
+    Network:
+      Type: AWS::EC2::VPC
+      Properties:
+        CidrBlock: 10.42.0.0/16
+        EnableDnsSupport: true
+        EnableDnsHostnames: true
+    InternetGateway:
+      Type: AWS::EC2::InternetGateway
+    InternetAttachment:
+      Type: AWS::EC2::VPCGatewayAttachment
+      Properties:
+        VpcId: !Ref Network
+        InternetGatewayId: !Ref InternetGateway
+    PublicSubnet:
+      Type: AWS::EC2::Subnet
+      Properties:
+        VpcId: !Ref Network
+        CidrBlock: 10.42.0.0/24
+        MapPublicIpOnLaunch: true
+        AvailabilityZone: !Select [0, !GetAZs '']
+    PrivateSubnetA:
+      Type: AWS::EC2::Subnet
+      Properties:
+        VpcId: !Ref Network
+        CidrBlock: 10.42.1.0/24
+        AvailabilityZone: !Select [0, !GetAZs '']
+    PrivateSubnetB:
+      Type: AWS::EC2::Subnet
+      Properties:
+        VpcId: !Ref Network
+        CidrBlock: 10.42.2.0/24
+        AvailabilityZone: !Select [1, !GetAZs '']
+    PublicRoutes:
+      Type: AWS::EC2::RouteTable
+      Properties:
+        VpcId: !Ref Network
+    InternetRoute:
+      Type: AWS::EC2::Route
+      DependsOn: InternetAttachment
+      Properties:
+        RouteTableId: !Ref PublicRoutes
+        DestinationCidrBlock: 0.0.0.0/0
+        GatewayId: !Ref InternetGateway
+    PublicRouteAssociation:
+      Type: AWS::EC2::SubnetRouteTableAssociation
+      Properties:
+        SubnetId: !Ref PublicSubnet
+        RouteTableId: !Ref PublicRoutes
+    PrivateRoutes:
+      Type: AWS::EC2::RouteTable
+      Properties:
+        VpcId: !Ref Network
+    PrivateAssociationA:
+      Type: AWS::EC2::SubnetRouteTableAssociation
+      Properties:
+        SubnetId: !Ref PrivateSubnetA
+        RouteTableId: !Ref PrivateRoutes
+    PrivateAssociationB:
+      Type: AWS::EC2::SubnetRouteTableAssociation
+      Properties:
+        SubnetId: !Ref PrivateSubnetB
+        RouteTableId: !Ref PrivateRoutes
+    S3Endpoint:
+      Type: AWS::EC2::VPCEndpoint
+      Properties:
+        VpcId: !Ref Network
+        ServiceName: !Sub 'com.amazonaws.${AWS::Region}.s3'
+        RouteTableIds: [!Ref PrivateRoutes]
+        VpcEndpointType: Gateway
+    LambdaSecurityGroup:
+      Type: AWS::EC2::SecurityGroup
+      Properties:
+        GroupDescription: Private Lambda database clients
+        VpcId: !Ref Network
+    HostSecurityGroup:
+      Type: AWS::EC2::SecurityGroup
+      Properties:
+        GroupDescription: SSH tunnel to n8n; editor is not public
+        VpcId: !Ref Network
+        SecurityGroupIngress:
+          - IpProtocol: tcp
+            FromPort: 22
+            ToPort: 22
+            CidrIp: !Ref DeveloperCIDR
+    DatabaseSecurityGroup:
+      Type: AWS::EC2::SecurityGroup
+      Properties:
+        GroupDescription: PostgreSQL from Lambda and n8n host only
+        VpcId: !Ref Network
+        SecurityGroupIngress:
+          - IpProtocol: tcp
+            FromPort: 5432
+            ToPort: 5432
+            SourceSecurityGroupId: !Ref LambdaSecurityGroup
+          - IpProtocol: tcp
+            FromPort: 5432
+            ToPort: 5432
+            SourceSecurityGroupId: !Ref HostSecurityGroup
+    DatabaseSubnets:
+      Type: AWS::RDS::DBSubnetGroup
+      Properties:
+        DBSubnetGroupDescription: Private database subnets in two AZs
+        SubnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+    Database:
+      Type: AWS::RDS::DBInstance
+      DeletionPolicy: Snapshot
+      UpdateReplacePolicy: Snapshot
+      Properties:
+        Engine: postgres
+        DBInstanceClass: db.t4g.micro
+        AllocatedStorage: 20
+        StorageEncrypted: true
+        PubliclyAccessible: false
+        MultiAZ: false
+        BackupRetentionPeriod: 1
+        MasterUsername: clickpe_admin
+        MasterUserPassword: !Ref MasterPassword
+        DBSubnetGroupName: !Ref DatabaseSubnets
+        VPCSecurityGroups: [!Ref DatabaseSecurityGroup]
+    DeadLetters:
+      Type: AWS::SQS::Queue
+      Properties:
+        MessageRetentionPeriod: 1209600
+        SqsManagedSseEnabled: true
+    IngestionQueue:
+      Type: AWS::SQS::Queue
+      Properties:
+        VisibilityTimeout: 720
+        MessageRetentionPeriod: 345600
+        SqsManagedSseEnabled: true
+        RedrivePolicy:
+          deadLetterTargetArn: !GetAtt DeadLetters.Arn
+          maxReceiveCount: 5
+    QueuePolicy:
+      Type: AWS::SQS::QueuePolicy
+      Properties:
+        Queues: [!Ref IngestionQueue]
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Principal: {Service: s3.amazonaws.com}
+              Action: sqs:SendMessage
+              Resource: !GetAtt IngestionQueue.Arn
+              Condition:
+                StringEquals:
+                  aws:SourceAccount: !Ref AWS::AccountId
+                ArnLike:
+                  aws:SourceArn: !Sub 'arn:${AWS::Partition}:s3:::${self:service}-${sls:stage}-${AWS::AccountId}-${AWS::Region}-uploads'
+    UploadBucket:
+      Type: AWS::S3::Bucket
+      DependsOn: QueuePolicy
+      DeletionPolicy: Retain
+      UpdateReplacePolicy: Retain
+      Properties:
+        BucketName: !Sub '${self:service}-${sls:stage}-${AWS::AccountId}-${AWS::Region}-uploads'
+        VersioningConfiguration: {Status: Enabled}
+        BucketEncryption:
+          ServerSideEncryptionConfiguration:
+            - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+        PublicAccessBlockConfiguration:
+          BlockPublicAcls: true
+          BlockPublicPolicy: true
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: true
+        CorsConfiguration:
+          CorsRules:
+            - AllowedOrigins: [!Sub 'https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com']
+              AllowedMethods: [PUT]
+              AllowedHeaders: [content-type, if-none-match, x-amz-checksum-crc32, x-amz-sdk-checksum-algorithm]
+              MaxAge: 600
+        NotificationConfiguration:
+          QueueConfigurations:
+            - Event: s3:ObjectCreated:Put
+              Queue: !GetAtt IngestionQueue.Arn
+              Filter:
+                S3Key:
+                  Rules:
+                    - {Name: prefix, Value: incoming/}
+                    - {Name: suffix, Value: /users.csv}
+    UploadTLS:
+      Type: AWS::S3::BucketPolicy
+      Properties:
+        Bucket: !Ref UploadBucket
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Deny
+              Principal: '*'
+              Action: s3:*
+              Resource: [!GetAtt UploadBucket.Arn, !Sub '${UploadBucket.Arn}/*']
+              Condition:
+                Bool: {aws:SecureTransport: false}
+    N8nHost:
+      Type: AWS::EC2::Instance
+      DependsOn: InternetRoute
+      Properties:
+        ImageId: !Ref LinuxAMI
+        InstanceType: t4g.small
+        KeyName: !Ref SSHKeyName
+        SubnetId: !Ref PublicSubnet
+        SecurityGroupIds: [!Ref HostSecurityGroup]
+        MetadataOptions: {HttpTokens: required}
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {VolumeSize: 20,Encrypted: true,VolumeType: gp3}
+        Tags:
+          - {Key: Name,Value: clickpe-n8n}
+  Outputs:
+    DatabaseHost:
+      Value: !GetAtt Database.Endpoint.Address
+    N8nPublicIP:
+      Value: !GetAtt N8nHost.PublicIp
+    UploadBucketName:
+      Value: !Ref UploadBucket
+    IngestionDeadLetterQueue:
+      Value: !Ref DeadLetters

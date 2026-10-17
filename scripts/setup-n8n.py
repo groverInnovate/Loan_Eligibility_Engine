@@ -17,8 +17,8 @@ if not settings.get("RELAY_WEBHOOK_TOKEN"):
 
 credentials = [
     {"id": "clickpeAppPostgres", "name": "Clickpe application PostgreSQL", "type": "postgres",
-     "data": {"host": "postgres", "port": 5432, "database": "clickpe", "user": "clickpe_app",
-              "password": settings["APP_DB_PASSWORD"], "ssl": "disable", "maxConnections": 3}},
+     "data": {"host": settings.get("APP_DB_HOST","postgres"), "port": 5432, "database": "clickpe", "user": "clickpe_app",
+              "password": settings["APP_DB_PASSWORD"], "ssl": settings.get("APP_DB_SSL","disable"), "allowUnauthorizedCerts": False, "maxConnections": 3}},
     {"id": "clickpeWebhookAuth", "name": "Clickpe ingestion webhook", "type": "httpHeaderAuth",
      "data": {"name": "X-Clickpe-Token", "value": settings["RELAY_WEBHOOK_TOKEN"]}},
 ]
@@ -29,7 +29,7 @@ if settings.get("AI_GATEWAY_API_KEY"):
 
 if settings.get("AWS_ACCESS_KEY_ID") and settings.get("AWS_SECRET_ACCESS_KEY"):
     credentials.append({"id":"clickpeAws","name":"Clickpe AWS","type":"aws",
-                        "data":{"region":settings.get("AWS_REGION","ap-south-1"),"accessKeyId":settings["AWS_ACCESS_KEY_ID"],
+                        "data":{"region":settings.get("AWS_REGION","ap-southeast-2"),"accessKeyId":settings["AWS_ACCESS_KEY_ID"],
                                 "secretAccessKey":settings["AWS_SECRET_ACCESS_KEY"],"temporaryCredentials":bool(settings.get("AWS_SESSION_TOKEN")),
                                 "sessionToken":settings.get("AWS_SESSION_TOKEN","")}})
 

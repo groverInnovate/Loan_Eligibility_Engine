@@ -2,7 +2,7 @@
 
 Updated: 2026-10-16 (Asia/Kolkata).
 
-This assembles the confirmed functional choices in PROJECT_DECISIONS.md. The concrete AWS topology below is the recommended implementation, not a claim that cloud resources exist or that every deployment choice has been approved. Local PostgreSQL/n8n Compose infrastructure, Go streaming validation, and transactional batch-scoped PostgreSQL imports are implemented and verified. CSV imports reject the whole file on any invalid row. The local application migration is applied; stable batch-ID deduplication is implemented; S3/SQS object binding, crash recovery, automatic matching execution and cloud infrastructure remain unimplemented. The local outbox relay and authenticated n8n receipt workflow are implemented; production recovery and deployment remain pending.
+Current implementation: the complete local upload → transactional import/outbox → n8n snapshot/filter/evaluate/finalize → controlled notification pipeline is working. Three discovery pipelines and cached source interpretation are implemented. Live SES receipt and Gateway interpretation have been verified. Go API/import Lambda adapters, version-bound direct S3 uploads, SQS partial failures, private RDS/network configuration and cloud Compose are included, but the AWS stack has not been deployed. For the minimal cloud option, the HTTP API Lambda serves the UI directly; CloudFront below remains a future frontend hosting recommendation. README.md contains current setup and verified results. Older future-tense sections below preserve the original topology proposal.
 
 ## 1. System boundaries
 

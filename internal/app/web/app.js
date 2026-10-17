@@ -28,11 +28,12 @@ $('refresh').addEventListener('click',poll);
 $('upload-form').addEventListener('submit',async event=>{
  event.preventDefault();const file=$('csv').files[0];if(!file)return;
  if(file.size>16*1024*1024){message('Choose a CSV no larger than 16 MiB.',true);return;}
- $('submit').disabled=true;$('upload-form').setAttribute('aria-busy','true');message('Preparing upload…');clearTimeout(timer);
+ $('submit').disabled=true;$('upload-form').setAttribute('aria-busy','true');message('Preparing upload…');clearTimeout(timer);$('progress').hidden=true;$('results').hidden=true;
  try{
-  current=await request('/api/uploads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_name:file.name,use_demo_assumptions:$('demo').checked})});
+  current=await request('/api/uploads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_name:file.name,size_bytes:file.size,use_demo_assumptions:$('demo').checked})});
   sessionStorage.setItem('clickpe-batch',JSON.stringify(current));message('Uploading file…');
-  await request(current.upload_url,{method:'PUT',headers:{Authorization:'Bearer '+current.token,'Content-Type':'text/csv'},body:file});
+  const uploaded=await fetch(current.upload_url,{method:'PUT',headers:current.upload_headers,body:file});
+  if(!uploaded.ok)throw new Error('Upload failed ('+uploaded.status+'). Start a new upload to retry.');
   message('Upload stored. Processing continues independently of this page.');await poll();
  }catch(error){message(error.message,true);}finally{$('submit').disabled=false;$('upload-form').setAttribute('aria-busy','false');}
 });

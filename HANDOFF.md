@@ -19,7 +19,7 @@ First inspect the current repository state, summarize what is confirmed versus s
 
 ## Status at handoff
 
-- Latest (2026-10-17): Local upload/status UI and durable worker implemented (migration 011). Browser proof: 501 synthetic profiles imported and automatically matched over three pages, producing 1,503 conditional candidates. Invalid CSV rollback, capability isolation, immutable uploads and crash recovery tested. SES Gmail identity verified in Sydney; restricted credentials approved and being configured. Gateway key still required. AWS adapter/config and final demonstration remain.
+- Latest (2026-10-17): AWS adapters/configuration and README implemented (migration 012). Signed conditional S3 uploads, exact-version reads/binding, SQS partial failures, invalid-file acknowledgment and duplicate delivery are tested. Linux ARM64 Lambda/relay binaries built. AWS stack not deployed. Full local 10,000-profile run: 40 pages, 30,000 pairs → 16,778 conditional matches; duplicate delivery retained one event/run. Invalid browser upload left zero rows/events. Live SES digest received; all three Gateway interpretations validated, repeated cache hit, reported cost $0.0016452. Video, collaborator invitations and submission remain candidate actions.
 
 - Latest completed microtask: local transactional PostgreSQL persistence in
   `internal/ingestion/import.go`, migration 001 in `internal/database/`, and
