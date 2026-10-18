@@ -63,7 +63,7 @@ python3 scripts/configure-ses.py
 python3 scripts/setup-n8n.py
 ```
 
-Jobs start deferred. After matching and digest preparation, execute `SELECT release_notifications(1);` in n8n's PostgreSQL node using the application credential to send one controlled test email. The default cap is two released jobs globally. Check the actual inbox as well as the SES `MessageId`; uncertain sends are marked `ambiguous` and require inspection.
+Jobs start deferred. After a fresh upload completes, open **Clickpe - Release One Demo Email** in n8n and click **Execute workflow**. It releases one digest from the latest completed run; the scheduled SES sender sends it automatically. Inspect the PostgreSQL node output for the result. Repeating the release for that run does not release another email. Preparation runs automatically; if its digest is not ready, wait and retry. The default global cap is two; the deployed interview demo has been explicitly raised to five. Check the actual inbox as well as the SES `MessageId`; uncertain sends are marked `ambiguous` and require inspection.
 
 ## Checks
 
